@@ -13,12 +13,14 @@
 
 ## Three things in v3.0
 
-### 1. Automatic SwitchRes + real PAL
+### 1. Automatic CRT resolution + real PAL
 
-- NTSC games use **240p**. PAL games can use **real 288p at 50 Hz**.
-- The horizontal resolution is chosen automatically per game: native `256x240` / `320x240`, or `640`, `1280`, `1920`, `2560 x 240` when the core benefits from it.
-- `t240.xex` v3.0 adds **288p @ 50 Hz** and **240p @ 50 Hz** fallback for PAL games.
-- No per-game setup needed.
+- When a game loads, 240p Dream reads the core-reported native width and chooses a supported horizontal mode: native `256x240` / `320x240` where applicable, or the nearest supported super-resolution (`640`, `1280`, `1920`, `2560` wide). A global/per-core override still wins.
+- This is an Xbox 360-specific automatic selector, **not Antonio Giner's SwitchRes library**: no `switchres.ini`, monitor profiles, per-game database or arbitrary modelines.
+- NTSC games use **240p**.
+- PAL-timed games (~50 fps) can use **real 288p at 50 Hz** when the TV/console setup supports 50 Hz; otherwise it falls back to **240p @ 50 Hz**.
+- `t240.xex` v3.0 handles the PAL raster conversion.
+- No manual per-game setup needed.
 
 ### 2. New interface and style
 
@@ -77,7 +79,7 @@ Just download the new version and overwrite the old one. **Your ROMs, BIOS, save
 - Use an analog SD cable (not HDMI) and set the cable switch to **TV**.
 - Set the console to **480i**.
 - Check that **Options → Video** shows **Plugin t240.xex: Active**.
-- On a PAL console, 50 Hz and 288p are supported; if the TV rejects 288p it falls back to 240p@50 and then 240p@60.
+- PAL timing is detected from ~50 fps. If your output supports 50 Hz, PAL games can use real 288p; otherwise they fall back to 240p @ 50 Hz or standard 240p at 60 Hz.
 
 ---
 
@@ -90,6 +92,14 @@ Just download the new version and overwrite the old one. **Your ROMs, BIOS, save
 | `default.xex` (240p Dream v3.0) | `8,200,192` B | `05DFEC36D6FAB93B5AC41B1272BD48F21C010B4401B936B58A97B91AD4494785` |
 
 **No ROMs and no BIOS files are included.**
+
+---
+
+## Support the project
+
+These projects take a lot of time. If 240p Dream is useful to you, please consider supporting future updates and ports for **PlayStation 3, Wii U and original Xbox** on Ko-fi:
+
+https://ko-fi.com/tupapa2712
 
 ---
 
