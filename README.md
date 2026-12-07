@@ -2,6 +2,13 @@
   <img src="https://github.com/user-attachments/assets/2a124da0-f82b-4b8a-9a4d-d925871a84e4" alt="240p Dream v3.0 by tupapa2712" width="760" />
 </p>
 
+<h1 align="center">Xbox 360 Native 240p — <code>t240.xex</code> v3.0 &amp; 240p Dream v3.0</h1>
+
+<p align="center">
+  <strong>True 240p on a CRT, with automatic resolution, a new interface and working scraping.</strong><br/>
+  Created by <strong>tupapa2712</strong>
+</p>
+
 ---
 
 ## Three things in v3.0
