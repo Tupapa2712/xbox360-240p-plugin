@@ -57,6 +57,7 @@ ListMenu::ListMenu(int screenw, int screenh){
 	marginY = face_h_big * 2;
     lastSel = -1;
     pixelShift = 0;
+    animSelY = 0.0f;
     updateAssets = false;
     animateBkg = true;
 	showBottomInfo = true;
@@ -283,6 +284,17 @@ void ListMenu::draw(SDL_Surface *video_page, bool haveFocus){
     prevIniPos = this->iniPos;
     prevEndPos = this->endPos;
 
+    // Animacion estilo PS2: la barra de seleccion se desliza suavemente.
+    const float targetSelY = (float)((this->curPos - this->iniPos) * face_h_big);
+    if (fabs(this->animSelY - targetSelY) > 0.5f){
+        this->animSelY += (targetSelY - this->animSelY) * 0.35f;
+    } else {
+        this->animSelY = targetSelY;
+    }
+    if (this->animSelY < 0.0f) this->animSelY = 0.0f;
+    const float maxSelY = (float)(this->getH() - face_h_big);
+    if (this->animSelY > maxSelY) this->animSelY = maxSelY;
+
 	//Dibujamos la ruta relativa que estamos explorando
 	drawNavBar(video_page, colorTextNotSel, fontMenu, face_h_big);
 
@@ -302,7 +314,7 @@ void ListMenu::draw(SDL_Surface *video_page, bool haveFocus){
 
 		//Drawing a faded background selection rectangle
         if (i == this->curPos){
-			SDL_Rect rectElemBlit = {this->getX() + marginX, this->getY() + fontHeightRect, rectElem.w, rectElem.h};
+			SDL_Rect rectElemBlit = {this->getX() + marginX, this->getY() + (int)this->animSelY, rectElem.w, rectElem.h};
 			if (haveFocus && selecAlphaRec){
 				SDL_BlitSurface(selecAlphaRec, NULL, video_page, &rectElemBlit);
 			} else {
@@ -325,7 +337,12 @@ void ListMenu::draw(SDL_Surface *video_page, bool haveFocus){
 			//SDL_SetColorKey(game->cache, SDL_SRCCOLORKEY, 0); 
         } 
 
+		SDL_Rect oldClip;
+		SDL_GetClipRect(video_page, &oldClip);
+		SDL_Rect textClip = {this->getX() + marginX, this->getY(), this->getW() - 2 * marginX, this->getH()};
+		SDL_SetClipRect(video_page, &textClip);
 		SDL_BlitSurface(game->cache, &srcRect, video_page, &dstRectWithMargin);
+		SDL_SetClipRect(video_page, &oldClip);
 
 		int txtDifWidth = game->cache->w - (selecAlphaRec->w - marginX - marginTextIcon);
 		//Comprobando si el tamanyo del texto es mayor que el espacio disponible
@@ -879,6 +896,7 @@ void ListMenu::resetIndexPos(){
     this->curPos = 0;
     this->endPos = (int)this->filteredGames.size() > this->maxLines ? this->maxLines : this->filteredGames.size();
     this->pixelShift = 0;
+    this->animSelY = 0.0f;
     this->lastSel = -1;
 }
 

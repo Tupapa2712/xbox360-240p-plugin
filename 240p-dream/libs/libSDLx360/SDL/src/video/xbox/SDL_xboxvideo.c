@@ -1020,7 +1020,7 @@ static void XBOX_UpdateVertexBuffer(int tex_w, int tex_h, float aspect_ratio)
 	float bbw = (float)D3D_PP.BackBufferWidth;
 	float bbh = (float)D3D_PP.BackBufferHeight;
 	float bb_ratio;
-	int is_crt_240p = (bbh <= 256.0f && bbw > bbh * 1.5f);
+	int is_crt_240p = (bbh <= 288.0f && bbw > bbh * 1.5f);
 
 	/* Si el contenido se rota 90 o 270, el ancho y alto efectivos se
 	   intercambian para todo el calculo de tamano/posicion del quad. La
@@ -1613,6 +1613,35 @@ void SDL_XBOX_SetVSync(int enabled)
 	XBOX_ResetDevice(1, enabled ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE);
 }
 
+/* 240p Dream PAL: cambia el backbuffer entre 640x240 (NTSC 240p) y 640x288
+ * (PAL 288p) en caliente.  D3D_PP solo se aplica al crear o resetear el
+ * device, asi que se hace un Reset.  NO toca el modo del kernel: el paso a
+ * 50 Hz lo hace SDL_XBOX_SetRefreshOverride y el raster lo convierte
+ * t240.xex.  Con 288 lineas el quad del juego se centra 1:1 (24 lineas
+ * negras arriba y abajo) gracias a la rama is_crt_240p de
+ * XBOX_UpdateVertexBuffer / del super-res. */
+int SDL_XBOX_SetPalBackBuffer(int enable)
+{
+	UINT h = enable ? 288u : 240u;
+	if (!D3D_Device) return 0;
+	if (D3D_PP.BackBufferHeight == h) {
+		g_salvia240_beacon.height = h;
+		return 1;
+	}
+	/* El modo PAL 288p solo tiene sentido con el ancho fisico de 640. */
+	if (h == 288u && (int)D3D_PP.BackBufferWidth != 640) return 0;
+
+	D3D_PP.BackBufferHeight = h;
+	g_salvia240_beacon.height = h;
+	XBOX_ResetDevice(0, 0);
+	return (D3D_PP.BackBufferHeight == h) ? 1 : 0;
+}
+
+int SDL_XBOX_GetBackBufferHeight(void)
+{
+	return (int)D3D_PP.BackBufferHeight;
+}
+
 /* ===== REFRESCO DEL PANEL FORZADO ==========================================
  * Funciones del kernel sin documentar.  Prototipos deducidos de las llamadas
  * que hacen d3d9.lib (3D estereoscopico) y xav.lib (proteccion de salida del
@@ -1645,12 +1674,21 @@ int SDL_XBOX_DisplaySupports50Hz(void)
 	return (retail & 0x400) ? 1 : 0;
 }
 
+/* 240p Dream PAL: el camino de reserva 240p@50 necesita permitir 50 Hz con
+ * un backbuffer de 240 (protegido por defecto para no romper el 240p NTSC). */
+static int g_pal240_allowed = 0;
+
+void SDL_XBOX_SetPal240Mode(int enable)
+{
+	g_pal240_allowed = enable ? 1 : 0;
+}
+
 int SDL_XBOX_SetRefreshOverride(float hz, int reset)
 {
 	DWORD ret;
 
 	/* 240p Dream CRT protection: never switch to 50Hz PAL override while in 240p NTSC mode */
-	if (hz > 0.0f && g_salvia240_beacon.in_game && D3D_PP.BackBufferHeight <= 256)
+	if (hz > 0.0f && g_salvia240_beacon.in_game && D3D_PP.BackBufferHeight <= 256 && !g_pal240_allowed)
 		return 0;
 
 	if (hz > 0.0f) {
@@ -2481,7 +2519,7 @@ static int XBOX_RenderSurface(_THIS, SDL_Surface *surface)
 		                       (g_texture_width * 2) == (int)D3D_PP.BackBufferWidth);
 		int isSuperUp   = (g_crt_super_res_w > (int)D3D_PP.BackBufferWidth);
 		int isLowRes240 = (g_crt_super_res_w > 0 && g_crt_super_res_w < (int)D3D_PP.BackBufferWidth);
-		int useSuperRes = (D3D_PP.BackBufferHeight <= 256 &&
+		int useSuperRes = (D3D_PP.BackBufferHeight <= 288 &&
 		                   ((isSuperUp && g_crtSuperResDownPS != NULL) || isLowRes240) &&
 		                   srcTex != NULL &&
 		                   g_texture_width > 0 && g_texture_height > 0 &&
@@ -2569,7 +2607,7 @@ static int XBOX_RenderSurface(_THIS, SDL_Surface *surface)
 			IDirect3DDevice9_Clear(D3D_Device, 0, NULL, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0L);
 			if (g_extGameTex)
 				IDirect3DDevice9_SetTexture(D3D_Device, 0, (D3DBaseTexture *)g_extGameTex);
-			if (D3D_PP.BackBufferHeight <= 256 && g_crtSharpXPointYPS != NULL &&
+			if (D3D_PP.BackBufferHeight <= 288 && g_crtSharpXPointYPS != NULL &&
 			    g_texture_width > 0 && g_texture_height > 0 &&
 			    g_texture_width != (int)D3D_PP.BackBufferWidth &&
 			    (g_texture_width * 2) != (int)D3D_PP.BackBufferWidth) {

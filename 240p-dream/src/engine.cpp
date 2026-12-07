@@ -239,8 +239,19 @@ int Engine::initFont(const std::string& lang){
 	//dependiendo de la resolucion de la pantalla
 	// Fuente de reserva para chino, japones y coreano, segun el idioma del menu
 	const std::string cjkFont = Constant::getAppDir() + "\\assets\\fonts\\" + Fonts::cjkFontFile(lang);
-	// Con el menu en chino, japones o coreano la fuente CJK se carga en memoria
-	fonts->initFonts((int)(BASE_FONT_HEIGHT * video_height / (float)720), cjkFont, Fonts::isCjkLang(lang));
+	/* Escalado automatico por resolucion REAL del overlay:
+	 * - Se usa el menor entre video_height y overlay->h para no pasarse si
+	 *   SDL reporta un modo distinto al buffer que se dibuja.
+	 * - 720p o mas: referencia 720. Por debajo: referencia 480.
+	 * - 21 px en 480i (antes 24; 16 era demasiado pequeno) y 10 px en 240p.
+	 * - La fuente pequenya nunca baja de 9 px. */
+	int effectiveH = video_height;
+	if (overlay && overlay->h > 0 && overlay->h < effectiveH) effectiveH = overlay->h;
+	if (effectiveH <= 0) effectiveH = 480;
+	const int refHeight = (effectiveH >= 720) ? 720 : 480;
+	int fontPx = (int)(BASE_FONT_HEIGHT * effectiveH / (float)refHeight);
+	if (fontPx < 11) fontPx = 11;
+	fonts->initFonts(fontPx, cjkFont, Fonts::isCjkLang(lang));
 	return 0;
 }
 

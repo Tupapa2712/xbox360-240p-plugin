@@ -1,5 +1,5 @@
 ===============================================================================
-     GUÍA DE USUARIO — 240p Nativo en Xbox 360 (t240.xex v2.22 + 240p Dream)
+     GUÍA DE USUARIO — 240p Nativo en Xbox 360 (t240.xex v2.40 + 240p Dream)
 ===============================================================================
   Autor: tupapa2712
   "Por más que otros se basen en la lógica, los datos, la verdad y el
@@ -10,9 +10,9 @@
 (15.734 kHz, sin parpadeo entrelazado y con scanlines negras auténticas) desde
 una Xbox 360 RGH/JTAG conectada a un televisor CRT analógico, combinando:
 
-  1) `t240.xex` (v2.22): Plugin de DashLaunch que parchea kernel 17559, HANA y
-     Xenos D1SCL para emitir 240p real sin rebote vertical y con nitidez
-     Nearest-Neighbor.
+  1) `t240.xex` (v2.40): Plugin de DashLaunch que parchea kernel 17559, HANA y
+     Xenos D1SCL para emitir 240p y 288p reales sin rebote vertical y con
+     nitidez Nearest-Neighbor, incluyendo PAL a 288p real @ 50 Hz.
   2) `240p Dream`: Fork de Salvia 360 adaptado para renderizar en 240p nativo
      1:1 (incluyendo pantalla completa 4:3 en SNES y NES sin barras negras ni
      shimmering) con conmutación automática 480i (menú) <-> 240p (juegos).
@@ -28,7 +28,7 @@ una Xbox 360 RGH/JTAG conectada a un televisor CRT analógico, combinando:
   NAND de forma permanente (todo se ejecuta en RAM desde `launch.ini`).
 
 -------------------------------------------------------------------------------
-2. INSTALACIÓN DE t240.xex (v2.22)
+2. INSTALACIÓN DE t240.xex (v2.40)
 -------------------------------------------------------------------------------
 1. Copia `prebuilt\t240.xex` a tu disco duro de Xbox 360, por ejemplo:
    `Hdd:\AuroraLaunch\Plugins\t240.xex`
@@ -70,8 +70,56 @@ una Xbox 360 RGH/JTAG conectada a un televisor CRT analógico, combinando:
   avisa a `t240.xex` mediante el beacon `S240` y la consola cambia sola a
   **240p real** con scanlines nítidas, cero rebote vertical y 4:3 completo.
 - Para salir del juego y volver al menú principal de 240p Dream:
-  Pulsa **`LB + RB + Select` (Back)**. El emulador devolverá automáticamente
+  Pulsa **`LB + RB + LT + RT`**. El emulador devolverá automáticamente
   la consola a **480i** antes de regresar al menú.
+
+-------------------------------------------------------------------------------
+5. RESOLUCIÓN AUTOMÁTICA POR JUEGO (SwitchRes) Y PAL 288p
+-------------------------------------------------------------------------------
+No hay que configurar nada por juego. `240p Dream` v3.0 detecta la región del
+ROM al lanzarlo y elige la salida:
+
+- Juegos **NTSC (60 Hz)** -> **240p**.
+- Juegos **PAL (50 Hz)** -> **288p real @ 50 Hz** (640x288, 240 líneas de juego
+  1:1 centradas y 24 líneas negras arriba/abajo).
+- El ancho se elige solo: **256x240 / 320x240** nativo cuando el núcleo corre a
+  ancho nativo, o **640 / 1280 / 1920 / 2560 x 240** en super-resolución cuando
+  conviene.
+- Si tu TV o cable no acepta 288p, se usa automáticamente **240p@50** y luego
+  **240p@60**.
+
+En `salvia.cfg`:
+
+```ini
+dreamSwitchRes=yes   # resolucion automatica por juego
+dreamPal288=yes      # PAL a 288p real @ 50 Hz (no = 240p@50)
+```
+
+Aviso: 288p @ 50 Hz es un modo fuera de norma. Si tu CRT muestra inestabilidad
+o rodillo vertical, pon `dreamPal288=no` para usar 240p@50.
+
+-------------------------------------------------------------------------------
+6. SCRAPER (SCREENSCRAPER)
+-------------------------------------------------------------------------------
+RetroAchievements funciona solo con tu cuenta. ScreenScraper necesita DOS cosas:
+
+1. Tu cuenta: `scrapUser` y `scrapPass`.
+2. Las credenciales de DESARROLLADOR de la aplicación: `scrapDevId` y
+   `scrapDevPass`. NO son tu cuenta: identifican a la app y se piden gratis en
+   el foro de ScreenScraper (apartado de desarrolladores, `frub=12`).
+
+En `salvia.cfg`:
+
+```ini
+scrapUser=TU_USUARIO
+scrapPass=TU_CONTRASENA
+scrapDevId=TU_DEV_ID
+scrapDevPass=TU_DEV_PASSWORD
+```
+
+Si el scraper falla con tu cuenta correcta, casi siempre es porque faltan
+`scrapDevId` / `scrapDevPass`. No publiques estas credenciales.
+
 
 -------------------------------------------------------------------------------
 5. USO EN JUEGOS NATIVOS DE XBOX 360 Y XBLA

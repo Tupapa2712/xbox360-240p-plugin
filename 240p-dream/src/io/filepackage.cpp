@@ -1,6 +1,7 @@
 #include "filepackage.h"
 
 #include <cstring>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <stdint.h>
@@ -426,6 +427,143 @@ bool FilePackage::SetFileText(const std::string& fileName, const std::string& te
     it->second.text = text;
     // In-memory only; not persisted (the on-disk index keeps the old text).
     return true;
+}
+
+/* Reconstruye el paquete eliminando las entradas que casan con "match".
+ * mode: 0 = nombre exacto, 1 = prefijo, 2 = sufijo.
+ * El formato en disco es append-only, asi que se escribe un fichero temporal
+ * con las entradas restantes y se sustituye el original al final. */
+bool FilePackage::rebuildFiltered(const std::vector<std::string>& matches, int mode)
+{
+    LockGuard lock(m_cs);
+    if (m_filePath.empty()) return false;
+
+    std::map<std::string, FileEntry> keep;
+    for (std::map<std::string, FileEntry>::const_iterator it = m_entries.begin(); it != m_entries.end(); ++it){
+        bool hit = false;
+        if (mode == 0){
+            for (std::size_t m = 0; m < matches.size() && !hit; m++){
+                hit = (it->first == matches[m]);
+            }
+        } else {
+            for (std::size_t m = 0; m < matches.size() && !hit; m++){
+                const std::string& match = matches[m];
+                if (mode == 1){
+                    hit = (match.empty() || it->first.compare(0, match.size(), match) == 0);
+                } else {
+                    hit = (it->first.size() >= match.size() &&
+                           it->first.compare(it->first.size() - match.size(), match.size(), match) == 0);
+                }
+            }
+        }
+        if (!hit) keep[it->first] = it->second;
+    }
+
+    if (keep.size() == m_entries.size()) return true; // no habia nada que borrar
+
+    std::ifstream in(m_filePath.c_str(), std::ios::binary);
+    if (!in.is_open()) return false;
+
+    const std::string tmpPath = m_filePath + ".tmp";
+    std::ofstream out(tmpPath.c_str(), std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return false;
+
+    uint32_t magic = FILEPACKAGE_MAGIC;
+    uint32_t version = FILEPACKAGE_VERSION;
+    writeBin(out, magic);
+    writeBin(out, version);
+
+    std::map<std::string, FileEntry> newEntries;
+    size_t dataBlobSize = 0;
+
+    for (std::map<std::string, FileEntry>::const_iterator it = keep.begin(); it != keep.end(); ++it){
+        FileEntry e = it->second;
+
+        if (e.size > 0){
+            std::vector<char> buf(e.size);
+            in.seekg((std::streamoff)(HEADER_SIZE + e.offset));
+            if (!in){ out.close(); remove(tmpPath.c_str()); return false; }
+            in.read(&buf[0], (std::streamsize)e.size);
+            if (!in){ out.close(); remove(tmpPath.c_str()); return false; }
+
+            e.offset = dataBlobSize;
+            out.write(&buf[0], (std::streamsize)e.size);
+            if (!out){ out.close(); remove(tmpPath.c_str()); return false; }
+            dataBlobSize += e.size;
+        } else {
+            e.offset = dataBlobSize;
+        }
+
+        newEntries[it->first] = e;
+    }
+
+    uint32_t count = (uint32_t)newEntries.size();
+    writeBin(out, count);
+    for (std::map<std::string, FileEntry>::const_iterator it = newEntries.begin(); it != newEntries.end(); ++it){
+        const FileEntry& e = it->second;
+        uint32_t nl = (uint32_t)e.fileName.size();
+        uint32_t tl = (uint32_t)e.text.size();
+        uint64_t off = (uint64_t)e.offset;
+        uint64_t sz  = (uint64_t)e.size;
+
+        writeBin(out, nl);
+        if (nl) out.write(e.fileName.data(), nl);
+        writeBin(out, tl);
+        if (tl) out.write(e.text.data(), tl);
+        writeBin(out, off);
+        writeBin(out, sz);
+    }
+
+    uint32_t indexOffset = HEADER_SIZE + (uint32_t)dataBlobSize;
+    writeBin(out, indexOffset);
+
+    bool ok = out.good();
+    out.close();
+    in.close();
+    if (!ok){
+        remove(tmpPath.c_str());
+        return false;
+    }
+
+    if (!MoveFileExA(tmpPath.c_str(), m_filePath.c_str(), MOVEFILE_REPLACE_EXISTING)){
+        remove(tmpPath.c_str());
+        return false;
+    }
+
+    m_entries.swap(newEntries);
+    m_readBuf.clear();
+    return true;
+}
+
+bool FilePackage::RemoveFile(const std::string& fileName)
+{
+    std::vector<std::string> names;
+    names.push_back(fileName);
+    return rebuildFiltered(names, 0);
+}
+
+bool FilePackage::RemoveFiles(const std::vector<std::string>& fileNames)
+{
+    return rebuildFiltered(fileNames, 0);
+}
+
+bool FilePackage::RemoveFilesByPrefix(const std::string& prefix)
+{
+    std::vector<std::string> names;
+    names.push_back(prefix);
+    return rebuildFiltered(names, 1);
+}
+
+bool FilePackage::RemoveFilesByPrefixes(const std::vector<std::string>& prefixes)
+{
+    return rebuildFiltered(prefixes, 1);
+}
+
+bool FilePackage::RemoveFilesBySuffix(const std::string& suffix)
+{
+    std::vector<std::string> names;
+    names.push_back(suffix);
+    return rebuildFiltered(names, 2);
 }
 
 void FilePackage::GetFileNames(std::vector<std::string>& names) const

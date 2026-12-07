@@ -2545,6 +2545,8 @@ void init_sdl_audio(double sample_rate) {
 std::string initPathAndLog(char** argv){
 	dirutil dir;
 	logger = new Logger(LOG_PATH);
+	LOG_INFO("===== 240p Dream / Salvia 360: inicio de sesion =====\n");
+	LOG_INFO("Build: %s %s\n", __DATE__, __TIME__);
 
 	#if defined(WIN) || defined(DOS) || defined(_XBOX)
 		Constant::tempFileSep[0] = '\\';
@@ -2774,8 +2776,56 @@ int launchGame(std::string rompath, bool tmpDelete){
 
 	//Obtener el aspect ratio
 	aspectRatioValues[RATIO_CORE] = av_info.geometry.aspect_ratio;
+#ifdef _XBOX
+	/* SwitchRes automatico por juego: ancho nativo 1:1 (256/320) para los
+	 * nucleos de baja resolucion y la super-resolucion mas cercana para el
+	 * resto.  El override por nucleo (dream_crt_super_res) sigue mandando. */
+	if (CfgLoader::configMain[cfg::dreamSwitchRes].valueBool &&
+	    _stricmp(Constant::getAppExecutable().c_str(), "default.xex") != 0) {
+		bool coreOverride = false;
+		int coreRes = 0;
+		auto itRes = gameMenu->getCfgLoader()->startupLibretroParams.find("dream_crt_super_res");
+		if (itRes != gameMenu->getCfgLoader()->startupLibretroParams.end() &&
+		    itRes->second.get() != NULL && itRes->second->selected >= 1) {
+			coreOverride = true;
+			coreRes = itRes->second->selected;
+		}
+		if (coreOverride) {
+			/* El .opt del core/juego se carga en launchGame(), DESPUES de
+			 * initEngine(). Aplicamos aqui el ancho elegido para que el
+			 * override no se quede en el valor global del arranque. */
+			static const int kWidths[6] = { 640, 1280, 1920, 2560, 256, 320 };
+			if (coreRes >= 1 && coreRes <= 6) {
+				SDL_XBOX_SetCrtSuperResWidth(kWidths[coreRes - 1]);
+				LOG_INFO("SwitchRes: override de nucleo -> %d\n", kWidths[coreRes - 1]);
+			}
+		} else {
+			int nw = (int)av_info.geometry.base_width;
+			int chosen = 640;
+			if (nw > 0) {
+				if      (nw <= 256)  chosen = 256;
+				else if (nw <= 320)  chosen = 320;
+				else if (nw <= 640)  chosen = 640;
+				else if (nw <= 1280) chosen = 1280;
+				else if (nw <= 1920) chosen = 1920;
+				else                 chosen = 2560;
+			}
+			SDL_XBOX_SetCrtSuperResWidth(chosen);
+			LOG_INFO("SwitchRes: ancho nativo %d -> %d (alto nativo %d)\n",
+			         nw, chosen, (int)av_info.geometry.base_height);
+		}
+	}
+#endif
 	//Iniciando el contador de fps
 	gameMenu->sync->setCoreFps(av_info.timing.fps);
+#ifdef _XBOX
+	/* Marcar el beacon ANTES de decidir el panel: refresco50AlCargar puede
+	 * poner DREAM_CMD_288P (4) y no queremos que el AUTO de aqui lo pise. */
+	if (_stricmp(Constant::getAppExecutable().c_str(), "default.xex") != 0) {
+		SDL_XBOX_SetBeaconInfo(0, 1);
+		SDL_XBOX_SetBeaconCmd(0); /* DREAM_CMD_AUTO -> 240p (o 288p si PAL) */
+	}
+#endif
 	//Panel a 50 Hz si el juego es PAL (ver io/refresco50.h)
 	refresco50AlCargar(av_info.timing.fps);
 	//Iniciando el sistema de audio
@@ -2799,12 +2849,6 @@ int launchGame(std::string rompath, bool tmpDelete){
 
 	SDL_FillRect(gameMenu->gameScreen, NULL, Constant::colors[clBackground].color);
 	gameMenu->clearOverlay();
-#ifdef _XBOX
-	if (_stricmp(Constant::getAppExecutable().c_str(), "default.xex") != 0) {
-		SDL_XBOX_SetBeaconInfo(0, 1);
-		SDL_XBOX_SetBeaconCmd(0); /* DREAM_CMD_AUTO -> 240p */
-	}
-#endif
 	gameMenu->setEmuStatus(EMU_STARTED);
 	//We can reload the emulator if an exception is found from this point over
 	g_start_from_exception = false;
@@ -3142,6 +3186,7 @@ static int __declspec(noinline) runGameLoop() {
 				case EMU_MENU:
 				case EMU_MENU_FILTER:
 				case EMU_MENU_IMAGE_VIEWER:
+				case EMU_MENU_GAME_ACTIONS:
 					updateMenuScreen(tileMap, gameMenu, *listMenu);
 					break;
 				case EMU_MENU_OVERLAY:

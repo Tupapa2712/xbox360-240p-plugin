@@ -1,0 +1,8 @@
+# 240p Dream - defaults GBA/GB nativos (sin filtros de pantalla LCD)
+mgba_gb_model=0
+mgba_use_bios=0
+mgba_skip_bios=0
+mgba_sgb_borders=0
+mgba_color_correction=0
+mgba_interframe_blending=0
+mgba_audio_low_pass_filter=0

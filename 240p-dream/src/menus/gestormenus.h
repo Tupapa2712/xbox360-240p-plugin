@@ -646,6 +646,9 @@ private:
 	std::string volverEmulacion(CONFIG_STATUS *st);
 	std::string salirEmulacion(CONFIG_STATUS *st);
 	std::string startScrapping(CONFIG_STATUS *st);	
+	std::string scrapGame(CONFIG_STATUS *st);
+	std::string deleteScrapping(CONFIG_STATUS *st);
+	std::string deleteScrappingGame(CONFIG_STATUS *st);
 	std::string downloadBios(t_biosForSystem *);
 	
 	static DWORD WINAPI biosDownThread(LPVOID lpParam);
@@ -764,6 +767,8 @@ public:
 	static std::string changeRomPath(void* inst, void *value);
 	static std::string changeScrapUser(void* inst, void *value);
 	static std::string changeScrapPassword(void* inst, void *value);
+	static std::string changeScrapDevId(void* inst, void *value);
+	static std::string changeScrapDevPass(void* inst, void *value);
 	static std::string gameSearchAction(void* inst);
 	static std::string gameGuidesSearchAction(void* inst, void *value);
 	static std::string gameGuideAction(void* inst, void *value);

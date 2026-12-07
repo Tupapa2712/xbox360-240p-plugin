@@ -81,18 +81,21 @@ typedef VOID  (*FN_MMIO_WR)(DWORD val, DWORD addr);
 
 #define DREAM_BEACON_MAGIC   0x53323430u /* 'S240' */
 #define DREAM_BEACON_VERSION 3u
-#define PLUGIN_VERSION_HEX   0x00021700u /* v2.23 */
+#define PLUGIN_VERSION_HEX   0x00021800u /* v2.40 */
 
 #define DREAM_CMD_AUTO     0u
 #define DREAM_CMD_240P     1u
 #define DREAM_CMD_480I     2u
 #define DREAM_CMD_POWEROFF 3u
+#define DREAM_CMD_288P     4u  /* PAL-50: raster progresivo 288p o 240p (312 lineas/campo) */
 
 #define VIDEO_MODE_480I     0
 #define VIDEO_MODE_240P     1
 #define VIDEO_MODE_1280X240 2
 #define VIDEO_MODE_1920X240 3
 #define VIDEO_MODE_2560X240 4
+#define VIDEO_MODE_288P     5  /* PAL-50 288p real (312 lineas totales) */
+#define VIDEO_MODE_PAL240   6  /* PAL-50 240p (reserva, 312 lineas totales) */
 
 static DWORD mmio_read(DWORD off) {
     DWORD val;
@@ -463,6 +466,191 @@ static void disable_240p(void) {
     g_active_mode = VIDEO_MODE_480I;
 }
 
+/* ==== PAL-50 288p / 240p real =============================================
+ *
+ * A diferencia del camino NTSC 240p, este NO parchea codigo del kernel.  El
+ * frontend cambia el kernel a PAL-50 con VdSetDisplayModeOverride
+ * (SDL_XBOX_SetRefreshOverride(50)), asi que la PLL de HANA, el sincronismo
+ * horizontal y la codificacion de color ya son PAL.  Aqui solo se convierte
+ * el raster de 576i a progresivo con el MISMO truco que usa el camino
+ * NTSC 240p (que ya funciona en hardware):
+ *
+ *   NTSC 480i -> 240p           PAL-50 576i -> 288p / 240p
+ *   ------------------------    ----------------------------
+ *   0x6010  525 -> 524          625 -> 624   (una linea menos)
+ *   0x6014  activas (240*2)     activas = field*2 (576 o 480)
+ *   0x6528  1 -> 0  (progres.)  1 -> 0
+ *   0x6030  1       (entrelaz.) 1
+ *   0x65DC  V_INIT impar        V_INIT impar
+ *
+ * Clave: 0x6030 = 1 mantiene el generador en modo entrelazado, asi que sigue
+ * sacando 2 campos por cuadro (312 lineas/campo a 50 Hz = 15.600 Hz, la
+ * frecuencia de linea PAL).  Pero 0x6528 = 0 hace que el DATO sea progresivo:
+ * los dos campos muestran las mismas lineas y el resultado es progresivo real,
+ * sin parpadeo.  El backbuffer (640x288 o 640x240) hace que el D1SCL escale
+ * field -> field*2 y cada linea del juego se vea una sola vez.
+ *
+ * Se guarda una instantanea del PAL-50 para restaurarla al salir, y el
+ * WorkerThread reescribe los registros si el kernel los toca. */
+
+/* 624 lineas totales = 312 por campo a 50 Hz (625-1, igual que NTSC 525-1).
+ * Se deriva del valor que dejo el kernel para no romper si la consola usa
+ * otro total (p.ej. 525 a 50 Hz en una consola NTSC). */
+#define PAL_TOTAL_DEFAULT 0x26Fu
+
+static int   g_pal288_active   = 0;
+static int   g_pal_field_lines = 288; /* 288 = 288p real, 240 = 240p@50 de reserva */
+static int   g_pal_saved_valid = 0;
+static DWORD g_pal_saved_6010  = 0x270u;      /* 625 lineas - 1 */
+static DWORD g_pal_saved_6014  = 0x002C026Cu; /* vsync 44, 576 activas */
+static DWORD g_pal_saved_6018  = 0x00060000u;
+static DWORD g_pal_saved_6030  = 1u;
+static DWORD g_pal_saved_6528  = 1u;
+static DWORD g_pal_saved_65c8  = 0u;
+static DWORD g_pal_saved_65dc  = 0u;
+
+static void pal_save(void) {
+    DWORD r6010 = mmio_read(0x6010);
+    DWORD r6014 = mmio_read(0x6014);
+
+    /* Caso borde: el core pasa a 50 fps a mitad de partida y el plugin aun
+     * tenia el raster NTSC 240p.  El frontend ya cambio el kernel a PAL-50,
+     * pero disable_240p() acaba de reescribir los registros con el snapshot
+     * NTSC.  Si el total o el vsync son de NTSC, no los usemos como base del
+     * PAL: tomamos los valores estandar de PAL-50. */
+    if (r6010 == 0x20Bu || r6010 == 0x20Cu || (r6014 >> 16) < 0x20u) {
+        g_pal_saved_6010 = 0x270u;
+        g_pal_saved_6014 = 0x002C026Cu;
+        g_pal_saved_6018 = 0x00060000u;
+    } else {
+        g_pal_saved_6010 = r6010;
+        g_pal_saved_6014 = r6014;
+        g_pal_saved_6018 = mmio_read(0x6018);
+    }
+    g_pal_saved_6030 = mmio_read(0x6030);
+    g_pal_saved_6528 = mmio_read(0x6528);
+    g_pal_saved_65c8 = mmio_read(0x65C8);
+    g_pal_saved_65dc = mmio_read(0x65DC);
+    g_pal_saved_valid = 1;
+}
+
+/* Total de lineas que escribe el truco: una menos que el modo del kernel,
+ * exactamente como el camino 240p NTSC (525 -> 524). */
+static DWORD pal_total_reg(void) {
+    DWORD t = g_pal_saved_valid ? g_pal_saved_6010 : 0x270u;
+    if (t == 0u) t = 0x270u;
+    return t - 1u;
+}
+
+/* 0x6014: para 288p se deja el del PAL-50 del kernel (activas 576 = 288/campo),
+ * igual que el 240p NTSC deja las activas de 480i.  Para 240p@50 se recalcula
+ * con el mismo vsync y 240 lineas activas por campo. */
+static DWORD pal_expected_6014(int field_lines) {
+    DWORD saved = g_pal_saved_valid ? g_pal_saved_6014 : 0x002C026Cu;
+    DWORD vsync = saved >> 16;
+    if (field_lines >= 288) return saved;
+    return (vsync << 16) | ((DWORD)(field_lines * 2) + vsync);
+}
+
+static void pal_write_crtc(int field_lines) {
+    DWORD d, r6584, r6594, src_w, v_taps, h_taps, cur_even, want_even, want_odd;
+    int need_coefs;
+
+    r6584 = mmio_read(0x6584);
+    r6594 = mmio_read(0x6594);
+    src_w  = (r6584 >> 16) & 0xFFFFu;
+    v_taps = (r6594 & 0x7u) + 1u;
+    h_taps = ((r6594 >> 8) & 0xFu) + 1u;
+    need_coefs = (r6594 != 0u && (!g_sharp_applied || r6584 != g_sharp_6584 || r6594 != g_sharp_6594)) ? 1 : 0;
+
+    mmio_write(0x60E8, 1);
+    mmio_write(0x65CC, 0x00010000);
+    mmio_write(0x6010, pal_total_reg());
+    mmio_write(0x6014, pal_expected_6014(field_lines));
+    mmio_write(0x6018, g_pal_saved_valid ? g_pal_saved_6018 : 0x00060000u);
+    mmio_write(0x6030, 1u);
+    mmio_write(0x6528, 0u); /* D1MODE_DATA_FORMAT = progresivo */
+
+    /* Misma alineacion de V_SYNC_A que el camino 240p */
+    d = mmio_read(0x6538) & 0xFFFFu;
+    mmio_write(0x6538, (d << 16) | d);
+
+    /* V_INIT del campo impar: idéntico al camino 240p (RUTA A) */
+    cur_even = mmio_read(0x65C8);
+    calc_v_inits(cur_even, &want_even, &want_odd);
+    if (cur_even != want_even) mmio_write(0x65C8, want_even);
+    mmio_write(0x65DC, want_odd);
+
+    /* Coeficientes nearest-neighbour para 1:1 nitido */
+    if (need_coefs) {
+        mmio_write(0x6590, 0);
+        write_nearest_coefs(v_taps, 0x00000000u);
+        if (src_w > 0u && src_w <= 640u) {
+            write_nearest_coefs(h_taps, 0x00020000u);
+        }
+        mmio_write(0x6590, 1);
+        g_sharp_6584    = r6584;
+        g_sharp_6594    = r6594;
+        g_sharp_applied = 1;
+    }
+
+    mmio_write(0x6578, 0);
+    mmio_write(0x65CC, 0);
+    mmio_write(0x60E8, 0);
+}
+
+static int pal_needs_sync(int field_lines) {
+    if (mmio_read(0x6010) != pal_total_reg()) return 1;
+    if (mmio_read(0x6014) != pal_expected_6014(field_lines)) return 1;
+    if (mmio_read(0x6528) != 0u) return 1;
+    if (mmio_read(0x6030) != 1u) return 1;
+    if (!g_sharp_applied) return 1;
+    return 0;
+}
+
+static void pal_enable(int field_lines) {
+    if (!g_pal288_active) {
+        pal_save();
+        g_pal288_active = 1;
+        g_sharp_applied = 0;
+    }
+    g_pal_field_lines = field_lines;
+    pal_write_crtc(field_lines);
+    g_active_mode = (field_lines <= 240) ? VIDEO_MODE_PAL240 : VIDEO_MODE_288P;
+}
+
+static void pal_disable(void) {
+    if (!g_pal288_active) return;
+    g_pal288_active = 0;
+    if (g_pal_saved_valid) {
+        mmio_write(0x60E8, 1);
+        mmio_write(0x65CC, 0x00010000);
+        mmio_write(0x6010, g_pal_saved_6010);
+        mmio_write(0x6014, g_pal_saved_6014);
+        mmio_write(0x6018, g_pal_saved_6018);
+        mmio_write(0x6030, g_pal_saved_6030);
+        mmio_write(0x6528, g_pal_saved_6528);
+        mmio_write(0x65C8, g_pal_saved_65c8);
+        mmio_write(0x65DC, g_pal_saved_65dc);
+        mmio_write(0x6578, 0);
+        mmio_write(0x65CC, 0);
+        mmio_write(0x60E8, 0);
+    }
+    g_pal_saved_valid = 0;
+    g_sharp_applied = 0;
+    g_active_mode = VIDEO_MODE_480I;
+}
+
+/* Restaura cualquier modo 240p Dream activo (NTSC 240p o PAL 288p). */
+static void dream_video_restore_480i(void) {
+    if (g_pal288_active) pal_disable();
+    if (is_240p_active()) disable_240p();
+}
+
+static DWORD dream_active_video_mode(void) {
+    return (DWORD)((is_240p_active() || g_pal288_active) ? g_active_mode : VIDEO_MODE_480I);
+}
+
 /* Forced hardware shutdown:
  *  1. Always restores kernel AV tables, scanout MMIO, and HANA to clean 480i first.
  *  2. Tries standard kernel S5 HalReturnToFirmware(5) on a helper thread (clean HDD/dash teardown).
@@ -490,6 +678,15 @@ static void force_power_off(int touch_hana) {
         } else {
             apply_patches(g_patches_480i, 7);
             mmio_write(0x6010, 0x20C);
+        }
+    }
+    if (g_pal288_active) {
+        if (touch_hana) {
+            pal_disable();
+        } else {
+            mmio_write(0x6010, g_pal_saved_valid ? g_pal_saved_6010 : 0x270u);
+            mmio_write(0x6014, g_pal_saved_valid ? g_pal_saved_6014 : 0x002C026Cu);
+            mmio_write(0x6528, g_pal_saved_valid ? g_pal_saved_6528 : 1u);
         }
     }
     KeDelayExecutionThread(0, FALSE, &delay150ms);
@@ -785,9 +982,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
         /* Kernel shutdown watchdog (physical Power button / Guide -> Turn Off):
          * Restore 480i immediately when kernel DPC 0x801705B4 fires shutdown, WITHOUT blocking the loop. */
         if ((*(volatile DWORD*)0x801705B4u != init_5b4)) {
-            if (is_240p_active()) {
-                disable_240p();
-            }
+            dream_video_restore_480i();
             kernel_pwr_ticks++;
             if (kernel_pwr_ticks == 30) {
                 force_power_off(0);
@@ -837,11 +1032,11 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                 if (g_dream.pBeacon == NULL) {
                     g_diag[3]++;
                     dream_owned = 0;
-                    if (is_240p_active() || native_state != NATIVE_STATE_OFF) {
+                    if (is_240p_active() || g_pal288_active || native_state != NATIVE_STATE_OFF) {
                         manual_override = 0;
                         native_state = NATIVE_STATE_OFF;
                         g_live_override = 0;
-                        disable_240p();
+                        dream_video_restore_480i();
                     } else {
                         manual_override = 1;
                         native_state = NATIVE_STATE_ACTIVE;
@@ -864,8 +1059,8 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
 
         /* If title image is momentarily unmapped during XamLoaderLaunchTitle, disarm 240p immediately */
         if (!g_dream.scanned) {
-            if (!g_in_dream && is_240p_active()) {
-                disable_240p();
+            if (!g_in_dream) {
+                dream_video_restore_480i();
             }
             if (manual_override) {
                 native_state = NATIVE_STATE_BOOT_WAIT;
@@ -901,9 +1096,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
             /* On any non-Dream title launch: ALWAYS drop to stock 480i first so D3D9 / VdSetDisplayMode
              * initializes without freezing on the initial loading screen. */
             if (!g_in_dream) {
-                if (is_240p_active()) {
-                    disable_240p();
-                }
+                dream_video_restore_480i();
                 native_state = manual_override ? NATIVE_STATE_BOOT_WAIT : NATIVE_STATE_OFF;
             }
         }
@@ -918,7 +1111,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
             /* Publish live plugin status back to 240p Dream memory */
             if (g_dream.beacon_ver >= 3u) {
                 g_dream.pBeacon->plugin_ver = PLUGIN_VERSION_HEX;
-                g_dream.pBeacon->plugin_mode = (DWORD)(is_240p_active() ? g_active_mode : VIDEO_MODE_480I);
+                g_dream.pBeacon->plugin_mode = dream_active_video_mode();
             }
 
             if (b_cmd == DREAM_CMD_POWEROFF) {
@@ -928,11 +1121,24 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                 dream_owned = 0;
                 manual_override = 0;
                 native_state = NATIVE_STATE_OFF;
-                if (is_240p_active()) {
-                    disable_240p();
+                dream_video_restore_480i();
+            } else if (b_cmd == DREAM_CMD_288P && b_w > 0u) {
+                /* PAL-50: el frontend ya cambio el panel a 50 Hz.  Con
+                 * backbuffer 288 -> 288p real; con 240 -> 240p@50 (reserva).
+                 * Aqui solo se convierte el raster. */
+                int field_lines = (b_h > 0u && b_h <= 256u) ? 240 : 288;
+                dream_owned = 0;
+                manual_override = 0;
+                native_state = NATIVE_STATE_OFF;
+                if (is_240p_active()) disable_240p();
+                if (!g_pal288_active || g_pal_field_lines != field_lines) {
+                    pal_enable(field_lines);
+                } else if (pal_needs_sync(field_lines)) {
+                    pal_write_crtc(field_lines);
                 }
             } else if (b_cmd == DREAM_CMD_240P && b_w > 0u) {
                 int res_mode = VIDEO_MODE_240P;
+                if (g_pal288_active) pal_disable();
                 if (b_w >= 1900u) res_mode = VIDEO_MODE_1920X240;
                 else if (b_w >= 1200u) res_mode = VIDEO_MODE_1280X240;
                 dream_owned = 1;
@@ -949,11 +1155,10 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                 native_state = NATIVE_STATE_OFF;
                 if (b_menu != 0u || b_h > 256u) {
                     dream_owned = 0;
-                    if (is_240p_active()) {
-                        disable_240p();
-                    }
+                    dream_video_restore_480i();
                 } else {
                     int res_mode = VIDEO_MODE_240P;
+                    if (g_pal288_active) pal_disable();
                     if (b_w >= 1900u) res_mode = VIDEO_MODE_1920X240;
                     else if (b_w >= 1200u) res_mode = VIDEO_MODE_1280X240;
                     dream_owned = 1;
@@ -972,7 +1177,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
             }
 
             if (g_dream.beacon_ver >= 3u) {
-                g_dream.pBeacon->plugin_mode = (DWORD)(is_240p_active() ? g_active_mode : VIDEO_MODE_480I);
+                g_dream.pBeacon->plugin_mode = dream_active_video_mode();
             }
             continue;
         } else {
@@ -980,16 +1185,14 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
             dream_wait_ticks = 0;
             if (dream_owned) {
                 dream_owned = 0;
-                if (!want_native_240p && is_240p_active()) {
-                    disable_240p();
+                if (!want_native_240p) {
+                    dream_video_restore_480i();
                 }
             }
 
             if (!want_native_240p) {
                 native_state = NATIVE_STATE_OFF;
-                if (is_240p_active()) {
-                    disable_240p();
-                }
+                dream_video_restore_480i();
             } else {
                 DWORD cur_surf = mmio_read(0x6110);
                 DWORD r6584 = mmio_read(0x6584);
@@ -1006,9 +1209,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
 
                 if (native_state == NATIVE_STATE_BOOT_WAIT) {
                     /* Keep stock 480i until the new title finishes D3D init and actively presents frames */
-                    if (is_240p_active()) {
-                        disable_240p();
-                    }
+                    dream_video_restore_480i();
                     boot_ticks++;
                     if (scanout_ready) {
                         boot_stable_ticks++;
@@ -1031,9 +1232,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                     }
                 } else if (native_state == NATIVE_STATE_RECOVERING) {
                     /* Temporarily in 480i to release a VBlank/transition stall; re-engage 240p once healthy flips resume */
-                    if (is_240p_active()) {
-                        disable_240p();
-                    }
+                    dream_video_restore_480i();
                     rec_ticks++;
                     if (scanout_ready) {
                         if (last_surf != 0u && cur_surf != last_surf) {
@@ -1058,9 +1257,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                         sync_debounce = 0;
                         if (blank_ticks >= 10) {
                             /* Blanked >= 500ms (display reset / scene load): drop to 480i until flips resume */
-                            if (is_240p_active()) {
-                                disable_240p();
-                            }
+                            dream_video_restore_480i();
                             native_state = NATIVE_STATE_RECOVERING;
                             rec_ticks = 0;
                             rec_flips = 0;
@@ -1089,9 +1286,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                                 int stall_thresh = (rec_burst_count >= 3) ? 60 : 30;
                                 if (stall_ticks >= stall_thresh) {
                                     /* Confirmed presentation stall: auto-restore 480i in background to unstick game */
-                                    if (is_240p_active()) {
-                                        disable_240p();
-                                    }
+                                    dream_video_restore_480i();
                                     native_state = NATIVE_STATE_RECOVERING;
                                     rec_ticks = 0;
                                     rec_flips = 0;

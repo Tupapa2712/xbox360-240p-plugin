@@ -1,0 +1,20 @@
+# 240p Dream - defaults de fidelidad PS1 (1x, dithering nativo, sin PGXP)
+# Global (Default) | 640x240 (1x) | 1280x240 (2x) | 1920x240 (3x) | 2560x240 (4x) | 256x240 | 320x240
+dream_crt_super_res=0
+# 1x (nativo 240p) | 2x (alta resolucion)
+pcsxr360_hw_resolution_scale=0
+# Estandar/Digital | DualShock | Analog Joystick
+pcsxr360_pad_type_p1=1
+# Desactivado | Lite | Completo
+pcsxr360_pgxp=0
+# Activado | Desactivado
+pcsxr360_pgxp_culling=1
+pcsxr360_pgxp_texture_correction=1
+# Desactivado | Activado
+pcsxr360_widescreen=0
+# Activado (dithering PSX nativo) | Desactivado
+pcsxr360_dithering=0
+# Auto | Activado | Desactivado
+pcsxr360_true_color=2
+# Nearest (PSX) | Bilinear
+pcsxr360_hw_texture_filter=0

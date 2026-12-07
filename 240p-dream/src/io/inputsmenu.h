@@ -361,6 +361,18 @@ int procesarAccionesMenu(ListMenu &listMenu){
 		gameMenu->setEmuStatus(EMU_MENU_IMAGE_VIEWER);
 	}
 
+	// Menu de acciones del juego seleccionado (X o START)
+	if ((std::size_t)listMenu.curPos < listMenu.filteredGames.size()){
+		GameFile* selectedGame = listMenu.filteredGames.at(listMenu.curPos);
+		if (selectedGame && selectedGame->fileType == FT_CARTRIDGE){
+			if (gameMenu->joystick->inputs.getBtnTap(0, JOY_BUTTON_X) ||
+			    gameMenu->joystick->inputs.getBtnTap(0, JOY_BUTTON_START)){
+				gameMenu->openGameActions(listMenu, selectedGame);
+				return 1;
+			}
+		}
+	}
+
 	//Mostramos el filtro de juegos
 	if (gameMenu->joystick->inputs.getBtnTap(0, JOY_BUTTON_L3)){
 		gameMenu->setEmuStatus(EMU_MENU_FILTER);
@@ -419,6 +431,9 @@ int processInputs(GameMenu*& gameMenu, ListMenu &listMenu, bool generalConfig){
 			//Se procesan las acciones del menu de configuracion general
 			if (procesarGeneralConfig() == 1)
 				return 1;
+		} else if (gameMenu->getEmuStatus() == EMU_MENU_GAME_ACTIONS){
+			gameMenu->processGameActions(listMenu);
+			return 1;
 		} else if (gameMenu->getEmuStatus() == EMU_MENU_FILTER){
 			Menu *menuFilter = gameMenu->configMenus->menuGameFilter;
 			
@@ -560,29 +575,37 @@ void updateMenuScreen(TileMap*& tileMap, GameMenu*& gameMenu, ListMenu &listMenu
 	ANIM_BACKGROUNDS bgType = static_cast<ANIM_BACKGROUNDS>(gameMenu->getCfgLoader()->configMain[cfg::animBG].valueInt);
 
 	if (processInputs(gameMenu, listMenu, emu->generalConfig) == 1 && gameMenu->getEmuStatus() != EMU_STARTED){
-		//Draw the background
-		if (listMenu.animateBkg && bgType >= BG_HLSL && bgType < BG_NONE){
-			//El flag del fondo HLSL es estado retenido (se fija en setEmuStatus/
-			//arranque/callback del menu); aqui solo limpiamos el overlay para
-			//redibujar el menu con transparencia sobre el fondo GPU.
-			gameMenu->clearOverlay();
-		} else if (listMenu.animateBkg && bgType == BG_TILES){
-			tileMap->draw(gameMenu->overlay);
-			if (SDL_GetTicks() - lastTime > bkgFrameTimeTick && (lastTime = SDL_GetTicks()) > 0){
-				tileMap->incSpeed();
-			}
-		} else if (bgType == BG_IMAGE && gameMenu->bg_image.hasImage()){
-			gameMenu->bg_image.printImage(gameMenu->overlay);
-		} else if ((cfg[cfg::enableAchievements].valueBool && cfg[cfg::hardcoreRA].valueBool) || !gameMenu->bg_screenshot){
-			gameMenu->fillOverlay(clBackground);
-		} else if (gameMenu->bg_screenshot){
-			SDL_BlitSurface(gameMenu->bg_screenshot, NULL, gameMenu->overlay, NULL);
+		if (gameMenu->getEmuStatus() == EMU_MENU_GAME_ACTIONS){
+			// El dialogo usa una foto estatica del menu: no se redibuja la lista
+			// ni el fondo animado mientras esta abierto.
+			gameMenu->drawGameActions(listMenu);
 		} else {
-			gameMenu->fillOverlay(clBackground);
-		}
+			//Draw the background
+			if ((gameMenu->getEmuStatus() == EMU_MENU || gameMenu->getEmuStatus() == EMU_MENU_FILTER) && bgType == BG_PS2){
+				gameMenu->drawPS2Background();
+			} else if (listMenu.animateBkg && bgType >= BG_HLSL && bgType < BG_NONE){
+				//El flag del fondo HLSL es estado retenido (se fija en setEmuStatus/
+				//arranque/callback del menu); aqui solo limpiamos el overlay para
+				//redibujar el menu con transparencia sobre el fondo GPU.
+				gameMenu->clearOverlay();
+			} else if (listMenu.animateBkg && bgType == BG_TILES){
+				tileMap->draw(gameMenu->overlay);
+				if (SDL_GetTicks() - lastTime > bkgFrameTimeTick && (lastTime = SDL_GetTicks()) > 0){
+					tileMap->incSpeed();
+				}
+			} else if (bgType == BG_IMAGE && gameMenu->bg_image.hasImage()){
+				gameMenu->bg_image.printImage(gameMenu->overlay);
+			} else if ((cfg[cfg::enableAchievements].valueBool && cfg[cfg::hardcoreRA].valueBool) || !gameMenu->bg_screenshot){
+				gameMenu->fillOverlay(clBackground);
+			} else if (gameMenu->bg_screenshot){
+				SDL_BlitSurface(gameMenu->bg_screenshot, NULL, gameMenu->overlay, NULL);
+			} else {
+				gameMenu->fillOverlay(clBackground);
+			}
 
-		//Draw the menu
-		gameMenu->refreshScreen(listMenu);
+			//Draw the menu
+			gameMenu->refreshScreen(listMenu);
+		}
 	}
 }
 

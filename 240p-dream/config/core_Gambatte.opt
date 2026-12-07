@@ -1,0 +1,5 @@
+# 240p Dream - defaults Game Boy nativos
+gambatte_gb_colorization=0
+gambatte_gb_internal_palette=0
+gambatte_gbc_color_correction=0
+gambatte_gbc_color_correction_mode=0

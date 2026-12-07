@@ -46,6 +46,12 @@ struct ScrapperConfig{
 	std::string lenguaPreferida;
 	SCRAP_FROM origin;
 	std::string apiKeyTGDB;
+	/* Scrapeo de un solo fichero (ruta del ROM). Vacio = todo el sistema. */
+	std::string onlyFile;
+	/* Si > 0, jeuInfos se pide por id (resultado de una busqueda). */
+	int gameId;
+	/* true = vuelve a descargar y sobrescribe aunque ya existan los datos. */
+	bool forceRepack;
 
 	ScrapperConfig(){
 		clear();
@@ -55,7 +61,20 @@ struct ScrapperConfig{
 		regionPreferida = "eu";
 		lenguaPreferida = DEFAULT_LANG;
 		origin = SC_SCREENCSRAPER;
+		onlyFile.clear();
+		gameId = -1;
+		forceRepack = false;
 	}
+};
+
+struct ScrapSearchResult {
+	int id;
+	std::string name;
+	std::string region;
+	std::string system;
+	std::string thumbUrl;
+	std::string thumbData;
+	ScrapSearchResult() : id(-1) {}
 };
 
 struct ScraperResult {
@@ -134,6 +153,16 @@ class Scrapper{
 		static void StartScrappingAsync(std::vector<ConfigEmu>& emu, ScrapperConfig cfg);
 		static void ShutdownScrapper();
 		static bool userAuthenticated();
+
+		/* Busqueda de juegos para elegir el resultado correcto (RetroBat style). */
+		static bool StartSearchAsync(const std::string& name, int systemId);
+		static void CancelSearch();
+		static bool IsSearching();
+		static bool GetSearchResults(std::vector<ScrapSearchResult>& out, bool& finished, long* version = NULL);
+
+		/* Elimina los datos de scrapeo de un sistema completo (onlyGame vacio)
+		 * o de un solo juego. Devuelve cuantas entradas/ficheros ha borrado. */
+		static int deleteScrappedData(ConfigEmu& emulatorCfg, const std::string& onlyGame = "");
 		static std::string scrapQuakeList(); // returns pipe-delimited "name|map|address|gametype|players|max\n"
 	private:
 		static volatile LONG scrapping;
@@ -165,7 +194,7 @@ class Scrapper{
 		bool cargarEquivalencias(const std::string& nombreArchivo);
 		int obtenerRegionPreferenciaTGDB(ScraperAsk& peticion);
 		void obtenerImagenesTGDB(ScraperAsk&, ScraperResult&);
-		void guardarRecursos(SafeDownloadQueue& dwQueue, ScraperResult &resultado);
+		void guardarRecursos(SafeDownloadQueue& dwQueue, ScraperResult &resultado, bool overwrite = false);
 		int countWords(std::string);
 		std::string removeLastWord(std::string);
 		int countWordsContained(std::string, std::string);

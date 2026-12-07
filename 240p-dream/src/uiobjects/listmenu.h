@@ -60,6 +60,7 @@ class ListMenu : public Object{
         bool updateAssets;
         int lastSel;
         float pixelShift;
+        float animSelY;
         vector<unique_ptr<GameFile>> listGames;
 		// Vista filtrada (punteros no propietarios)
 		vector<GameFile*> filteredGames;

@@ -1,4 +1,6 @@
 #include "scrapper.h"
+#include <fstream>
+#include <iterator>
 #include <http/pugixml.hpp>
 
 #define PICOJSON_USE_RVALUE_REFERENCE 0
@@ -7,6 +9,19 @@
 // Warning: DEV_ID_SCREENSCRAPPER and DEV_PASS_SCREENSCRAPPER credentials should be created independently, 
 // and not included in the github repository. I define them into dev_credentials.h and add it to .gitignore
 #include "dev_credentials.h"
+
+/* Las credenciales de DESARROLLADOR de ScreenScraper (devid/devpassword, que no
+ * son la cuenta del usuario) se pueden definir en salvia.cfg mediante
+ * scrapDevId / scrapDevPass.  Asi se pueden cambiar sin recompilar.  Si estan
+ * vacias se usan las compiladas en dev_credentials.h. */
+static std::string scrapDevId() {
+	const std::string& v = CfgLoader::configMain[cfg::scrapDevId].valueStr;
+	return v.empty() ? DEV_ID_SCREENSCRAPPER : v;
+}
+static std::string scrapDevPass() {
+	const std::string& v = CfgLoader::configMain[cfg::scrapDevPass].valueStr;
+	return v.empty() ? DEV_PASS_SCREENSCRAPPER : v;
+}
 
 
 volatile LONG Scrapper::scrapping = 0;
@@ -32,6 +47,195 @@ Scrapper::~Scrapper(){
 
 bool Scrapper::isScrapping(){
 	return InterlockedExchangeAdd(&scrapping, 0) == 1;
+}
+
+/* -------------------------------------------------------------------------
+ * Busqueda de juegos (jeuRecherche) para elegir el resultado correcto.
+ * ------------------------------------------------------------------------- */
+namespace {
+struct SearchParams {
+	std::string name;
+	int systemId;
+	long generation;
+};
+
+CRITICAL_SECTION g_searchCs;
+bool g_searchCsInit = false;
+bool g_searchRunning = false;
+volatile LONG g_searchCancelled = 0;
+volatile LONG g_searchGeneration = 0;
+volatile LONG g_searchVersion = 0;
+std::vector<ScrapSearchResult> g_searchResults;
+
+DWORD WINAPI searchThread(LPVOID lpParam){
+	SearchParams* params = static_cast<SearchParams*>(lpParam);
+	const long myGeneration = params ? params->generation : -1;
+	std::vector<ScrapSearchResult> results;
+	if (params){
+		CurlClient downloader;
+		std::string response;
+		float progress = 0.0f;
+		const std::string url = "https://api.screenscraper.fr/api2/jeuRecherche.php?devid=" +
+			downloader.escape(scrapDevId()) + "&devpassword=" + downloader.escape(scrapDevPass()) +
+			"&softname=salvia&output=xml&recherche=" + downloader.escape(params->name) +
+			"&systemeid=" + Constant::TipoToStr(params->systemId);
+		if (downloader.fetchUrl(url, response, &progress)){
+			pugi::xml_document doc;
+			if (doc.load_string(response.c_str())){
+				pugi::xml_node jeux = doc.child("Data").child("jeux");
+				int count = 0;
+				for (pugi::xml_node jeu = jeux.child("jeu"); jeu && count < 20; jeu = jeu.next_sibling("jeu")){
+					if (InterlockedExchangeAdd(&g_searchCancelled, 0) == 1) break;
+					const int id = jeu.attribute("id").as_int();
+					if (id <= 0) continue;
+					std::string chosen, chosenRegion;
+					for (pugi::xml_node nom = jeu.child("noms").child("nom"); nom; nom = nom.next_sibling("nom")){
+						const std::string region = nom.attribute("region").value();
+						const std::string value = nom.child_value();
+						if (region == "eu"){ chosen = value; chosenRegion = region; break; }
+						if (chosen.empty()){ chosen = value; chosenRegion = region; }
+					}
+					if (chosen.empty()) chosen = params->name;
+					ScrapSearchResult r;
+					r.id = id;
+					r.name = chosen;
+					r.region = chosenRegion;
+					r.system = jeu.child("systeme").child_value();
+					// Portada/miniatura: box-2D > box-2D-side > ss > sstitle
+					int bestScore = 999;
+					for (pugi::xml_node media = jeu.child("medias").child("media"); media; media = media.next_sibling("media")){
+						const std::string type = media.attribute("type").value();
+						int score = 999;
+						if (type == "box-2D") score = 0;
+						else if (type == "box-2D-side") score = 1;
+						else if (type == "ss") score = 2;
+						else if (type == "sstitle") score = 3;
+						if (score < bestScore){
+							bestScore = score;
+							r.thumbUrl = media.child_value();
+						}
+					}
+					results.push_back(r);
+					count++;
+				}
+			}
+		}
+
+		// Publicar la lista en cuanto termina el XML: el usuario ve los
+		// resultados ya, sin esperar a que descarguen las miniaturas.
+		EnterCriticalSection(&g_searchCs);
+		if (myGeneration == InterlockedExchangeAdd(&g_searchGeneration, 0) &&
+		    InterlockedExchangeAdd(&g_searchCancelled, 0) == 0){
+			g_searchResults = results;
+			InterlockedIncrement(&g_searchVersion);
+		}
+		LeaveCriticalSection(&g_searchCs);
+
+		// Descargar miniaturas en segundo plano, actualizando el resultado
+		// ya publicado. Asi "Buscar y elegir" nunca se queda en "Buscando...".
+		for (std::size_t i = 0; i < results.size() && i < 6; i++){
+			if (InterlockedExchangeAdd(&g_searchCancelled, 0) == 1) break;
+			if (results[i].thumbUrl.empty()) continue;
+			std::string img;
+			float imgProgress = 0.0f;
+			std::string thumbUrl = results[i].thumbUrl;
+			thumbUrl += (thumbUrl.find('?') == std::string::npos ? "?" : "&");
+			thumbUrl += "maxheight=160";
+			if (!downloader.fetchUrl(thumbUrl, img, &imgProgress) || img.empty()) continue;
+			EnterCriticalSection(&g_searchCs);
+			if (myGeneration == InterlockedExchangeAdd(&g_searchGeneration, 0)){
+				for (std::size_t j = 0; j < g_searchResults.size(); j++){
+					if (g_searchResults[j].id == results[i].id){
+						g_searchResults[j].thumbData.swap(img);
+						break;
+					}
+				}
+				InterlockedIncrement(&g_searchVersion);
+			}
+			LeaveCriticalSection(&g_searchCs);
+		}
+		delete params;
+	}
+	EnterCriticalSection(&g_searchCs);
+	if (myGeneration == InterlockedExchangeAdd(&g_searchGeneration, 0)){
+		if (InterlockedExchangeAdd(&g_searchCancelled, 0) == 1){
+			g_searchResults.clear();
+		}
+		g_searchRunning = false;
+		InterlockedIncrement(&g_searchVersion);
+	}
+	LeaveCriticalSection(&g_searchCs);
+	LOG_INFO("Search: fin (%d resultados)%s\n", (int)results.size(),
+		InterlockedExchangeAdd(&g_searchCancelled, 0) == 1 ? " cancelada" : "");
+	return 0;
+}
+} // namespace
+
+bool Scrapper::StartSearchAsync(const std::string& name, int systemId){
+	if (!g_searchCsInit){
+		InitializeCriticalSection(&g_searchCs);
+		g_searchCsInit = true;
+	}
+	EnterCriticalSection(&g_searchCs);
+	const bool busy = g_searchRunning;
+	LeaveCriticalSection(&g_searchCs);
+	if (busy || name.empty() || systemId <= 0) return false;
+
+	SearchParams* params = new SearchParams();
+	params->name = name;
+	params->systemId = systemId;
+	params->generation = InterlockedIncrement(&g_searchGeneration);
+	InterlockedExchange(&g_searchCancelled, 0);
+	EnterCriticalSection(&g_searchCs);
+	g_searchRunning = true;
+	g_searchResults.clear();
+	LeaveCriticalSection(&g_searchCs);
+	LOG_INFO("Search: inicio '%s' (sistema %d)\n", name.c_str(), systemId);
+
+	HANDLE h = CreateThread(NULL, 0, searchThread, params, CREATE_SUSPENDED, NULL);
+	if (!h){
+		EnterCriticalSection(&g_searchCs);
+		g_searchRunning = false;
+		LeaveCriticalSection(&g_searchCs);
+		delete params;
+		return false;
+	}
+	Constant::setup_and_run_thread(h, IO_THREAD, false);
+	return true;
+}
+
+void Scrapper::CancelSearch(){
+	InterlockedIncrement(&g_searchGeneration);
+	InterlockedExchange(&g_searchCancelled, 1);
+	if (g_searchCsInit){
+		EnterCriticalSection(&g_searchCs);
+		g_searchRunning = false;
+		g_searchResults.clear();
+		LeaveCriticalSection(&g_searchCs);
+	}
+	LOG_INFO("Search: cancelacion solicitada\n");
+}
+
+bool Scrapper::IsSearching(){	if (!g_searchCsInit) return false;
+	EnterCriticalSection(&g_searchCs);
+	const bool ret = g_searchRunning;
+	LeaveCriticalSection(&g_searchCs);
+	return ret;
+}
+
+bool Scrapper::GetSearchResults(std::vector<ScrapSearchResult>& out, bool& finished, long* version){
+	if (!g_searchCsInit){
+		out.clear();
+		finished = true;
+		if (version) *version = 0;
+		return true;
+	}
+	EnterCriticalSection(&g_searchCs);
+	out = g_searchResults;
+	finished = !g_searchRunning;
+	if (version) *version = InterlockedExchangeAdd(&g_searchVersion, 0);
+	LeaveCriticalSection(&g_searchCs);
+	return finished;
 }
 
 /*
@@ -71,6 +275,18 @@ DWORD WINAPI Scrapper::mainScrapThread(LPVOID lpParam) {
 		}
 		LOG_DEBUG("Hilo Principal: Descargando para el sistema %s\n", params->emu[i].name.c_str());
 		scrapper.scrapSystem(params->emu[i], params->cfg, dwQueue);
+
+		/* Antes de cargar el images.bin del siguiente sistema hay que dejar que
+		 * terminen las descargas de este: el hilo de imagenes escribe en el
+		 * filePackage global, y si se recarga para otro sistema las imagenes
+		 * pendientes acabarian en el paquete equivocado (juegos sin portada). */
+		if (i + 1 < params->emu.size()){
+			for (;;){
+				if (InterlockedExchangeAdd(&CurlClient::g_abortScrapping, 0) == 1) break;
+				if (dwQueue.idle()) break;
+				SDL_Delay(20);
+			}
+		}
 	}
 
 	// Finalizacion
@@ -103,7 +319,7 @@ bool Scrapper::userAuthenticated(){
 	const std::string user = CfgLoader::configMain[cfg::scrapUser].valueStr;
 	const std::string pass = CfgLoader::configMain[cfg::scrapPass].valueStr;
 	const std::string urlBase = "https://api.screenscraper.fr/api2/ssuserInfos.php";
-	const std::string fullUrl = urlBase + "?devid=" + DEV_ID_SCREENSCRAPPER +"&devpassword=" + DEV_PASS_SCREENSCRAPPER 
+	const std::string fullUrl = urlBase + "?devid=" + downloader.escape(scrapDevId()) +"&devpassword=" + downloader.escape(scrapDevPass()) 
 		+ "&softname=salvia&output=xml&ssid=" + downloader.escape(user) + "&sspassword=" + downloader.escape(pass);
 	std::string response;
 	float downloadProgress = 0.0f;
@@ -112,6 +328,22 @@ bool Scrapper::userAuthenticated(){
 		return downloader.getLastHttpCode() == 200;
 	}
 	return false;
+}
+
+/* Nombre manual para scrapear: <juego>.scrapname junto al ROM. */
+static std::string readScrapNameOverride(const std::string& romPath){
+	if (romPath.empty() || romPath[0] == '@') return "";
+	dirutil dir;
+	const std::string path = dir.getFolder(romPath) + Constant::getFileSep() +
+		dir.getFileNameNoExt(romPath) + ".scrapname";
+	std::ifstream f(path.c_str(), std::ios::binary);
+	if (!f.is_open()) return "";
+	std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	if (s.size() >= 3 && (unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
+		s.erase(0, 3);
+	while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
+	const std::size_t first = s.find_first_not_of(" \t\r\n");
+	return first == std::string::npos ? std::string() : s.substr(first);
 }
 
 /**
@@ -149,7 +381,6 @@ int Scrapper::scrapSystem(ConfigEmu& emulatorCfg, ScrapperConfig& scrapperConfig
 	resultado.boxdir = assetsdir + ASSETS_DIR[ASSETS_BOX];
 	resultado.sinopsisdir = assetsdir + ASSETS_DIR[ASSETS_SINOPSIS];
 	CfgLoader::configMain[cfg::packedImages].getPropValue(resultado.saveToBin);
-
 	if (resultado.saveToBin){
 		std::string parentFolder = dir.getPathPrefix(emulatorCfg.assets);
 		if (!dir.dirExists(parentFolder.c_str())) 
@@ -176,15 +407,26 @@ int Scrapper::scrapSystem(ConfigEmu& emulatorCfg, ScrapperConfig& scrapperConfig
 	for (std::size_t i = 0; i < files.size(); i++) {
 		FileProps* file = files.at(i).get();
 		LOG_DEBUG("Obteniendo fichero %s\n", dir.getFileName(file->filename).c_str());
+
+		/* Scrapeo de un solo juego: ignoramos el resto de ficheros del sistema. */
+		if (!scrapperConfig.onlyFile.empty()){
+			std::string want = dir.getFileName(scrapperConfig.onlyFile);
+			std::string have = dir.getFileName(file->filename);
+			Constant::lowerCase(&want);
+			Constant::lowerCase(&have);
+			if (want != have) continue;
+		}
+
 		resultado.clear();
 		resultado.filenameNoExt = dir.getFileNameNoExt(file->filename);
 
 		const std::string filename = Constant::getFileSep() + resultado.filenameNoExt ;
 		// Validación unificada de tipos de scraping
-		if ((scrapperConfig.scrapArtType == SCRAP_NO_SCREENSHOT && archivoExiste(resultado.snapdir, filename + ".png", resultado.saveToBin))
+		if (!scrapperConfig.forceRepack &&
+			((scrapperConfig.scrapArtType == SCRAP_NO_SCREENSHOT && archivoExiste(resultado.snapdir, filename + ".png", resultado.saveToBin))
 			|| (scrapperConfig.scrapArtType == SCRAP_NO_BOX        && archivoExiste(resultado.boxdir, filename + ".png", resultado.saveToBin))
 			|| (scrapperConfig.scrapArtType == SCRAP_NO_TITLE      && archivoExiste(resultado.titledir, filename + ".png", resultado.saveToBin))
-			|| (scrapperConfig.scrapArtType == SCRAP_NO_METADATA   && archivoExiste(resultado.sinopsisdir, filename + ".txt", resultado.saveToBin, true))){
+			|| (scrapperConfig.scrapArtType == SCRAP_NO_METADATA   && archivoExiste(resultado.sinopsisdir, filename + ".txt", resultado.saveToBin, true)))){
 				LOG_DEBUG("Ya existe %s\n", dir.getFileName(file->filename).c_str());
 				continue;
 		}
@@ -208,7 +450,10 @@ int Scrapper::scrapSystem(ConfigEmu& emulatorCfg, ScrapperConfig& scrapperConfig
 		peticion.lenguaPreferida = scrapperConfig.lenguaPreferida;
 			
 		// Limpiamos caracteres invalidos o textos entre parentesis, corchetes...
-		peticion.romnameUnscaped = Constant::limpiarNombreJuego(resultado.filenameNoExt);
+		const std::string overrideName = readScrapNameOverride(file->filename);
+		peticion.romnameUnscaped = overrideName.empty()
+			? Constant::limpiarNombreJuego(resultado.filenameNoExt)
+			: overrideName;
 		// Si el nombre de los ficheros viene en PascalCase o camelCase, la separamos con espacios 
 		// para que tenga mayor probabilidad de encontrarse en screenscraper.fr
 		Constant::separarCamelCase(peticion.romnameUnscaped);
@@ -220,10 +465,14 @@ int Scrapper::scrapSystem(ConfigEmu& emulatorCfg, ScrapperConfig& scrapperConfig
 			urlBase = "https://api.screenscraper.fr/api2/jeuInfos.php";
 			std::string user = CfgLoader::configMain[cfg::scrapUser].valueStr;
 			std::string pass = CfgLoader::configMain[cfg::scrapPass].valueStr;
-			fullUrl = urlBase + "?devid=" + DEV_ID_SCREENSCRAPPER +"&devpassword=" + DEV_PASS_SCREENSCRAPPER 
+			fullUrl = urlBase + "?devid=" + downloader.escape(scrapDevId()) +"&devpassword=" + downloader.escape(scrapDevPass()) 
 				+ "&softname=salvia&output=xml&ssid=" + downloader.escape(user) + "&sspassword=" + downloader.escape(pass);
 			fullUrl += "&systemeid=" + Constant::TipoToStr(sistema);
-			fullUrl +=  "&romtype=rom&romnom=" + peticion.romname;
+			if (scrapperConfig.gameId > 0){
+				fullUrl += "&gameid=" + Constant::TipoToStr(scrapperConfig.gameId);
+			} else {
+				fullUrl +=  "&romtype=rom&romnom=" + peticion.romname;
+			}
 		} else if (scrapperConfig.origin == SC_THEGAMESDB){
 			urlBase = "https://api.thegamesdb.net/v1/Games/ByGameName";
 			urlBase += "?apikey=" + scrapperConfig.apiKeyTGDB;
@@ -243,7 +492,49 @@ int Scrapper::scrapSystem(ConfigEmu& emulatorCfg, ScrapperConfig& scrapperConfig
 				peticion.apiKeyTGDB = scrapperConfig.apiKeyTGDB;
 				procesarGamesDbConReintentos(urlBase, downloadProgress, peticion, resultado);
 			}
+
+			if (resultado.nombre.empty() && resultado.sinopsis.empty() && resultado.medias.empty()){
+				LOG_WARN("Scraper: sin resultados para '%s' (sistema %d)\n",
+					resultado.filenameNoExt.c_str(), sistema);
+			}
+
+			/* Re-scrapeo forzado: borrar SOLO los recursos que la nueva
+			 * respuesta trae, en una sola reconstruccion del images.bin.
+			 * Si la busqueda no encuentra nada, no se toca lo que ya habia. */
+			if (scrapperConfig.forceRepack){
+				std::vector<std::string> toRemove;
+				std::map<std::string, t_media>::const_iterator mit;
+				for (mit = resultado.medias.begin(); mit != resultado.medias.end(); ++mit){
+					std::string dirBase = "";
+					switch (mit->second.type){
+						case MEDIA_TITLE: dirBase = resultado.titledir; break;
+						case MEDIA_SS:    dirBase = resultado.snapdir; break;
+						case MEDIA_BOX:   dirBase = resultado.boxdir; break;
+						default: continue;
+					}
+					toRemove.push_back(dirBase + Constant::getFileSep() + resultado.filenameNoExt + ".png");
+				}
+				if (!resultado.sinopsis.empty()){
+					toRemove.push_back(resultado.sinopsisdir + Constant::getFileSep() + resultado.filenameNoExt + ".txt");
+				}
+
+				if (resultado.saveToBin){
+					std::vector<std::string> relativeNames;
+					for (std::size_t r = 0; r < toRemove.size(); r++){
+						relativeNames.push_back(getRelativeDir(toRemove[r]));
+					}
+					filePackage.RemoveFiles(relativeNames);
+				} else {
+					for (std::size_t r = 0; r < toRemove.size(); r++){
+						dir.borrarArchivo(toRemove[r]);
+					}
+				}
+			}
+
 			guardarRecursos(dwQueue, resultado);
+		} else {
+			LOG_WARN("Scraper: fallo de red para '%s' (sistema %d)\n",
+				resultado.filenameNoExt.c_str(), sistema);
 		}
 	}
 
@@ -288,6 +579,8 @@ DWORD WINAPI Scrapper::imageDownloaderThread(LPVOID lpParam) {
 		} else {
 			downloader.fetchFile(task.url, task.destPath, &task.downloadProgress);
 		}
+
+		queue->taskDone();
 
         EnterCriticalSection(&g_status.cs);
         g_status.remainingMedia--;
@@ -651,19 +944,21 @@ std::string Scrapper::getRelativeDir(std::string s){
 /**
 *
 */
-void Scrapper::guardarRecursos(SafeDownloadQueue& dwQueue, ScraperResult &resultado){
+void Scrapper::guardarRecursos(SafeDownloadQueue& dwQueue, ScraperResult &resultado, bool overwrite){
 	// 1. Guardar Sinopsis
 	dirutil dir;
 	std::string rutaTxt = resultado.sinopsisdir + Constant::getFileSep() + resultado.filenameNoExt + ".txt";
 	
 	if (resultado.saveToBin){
 		std::string relativeDir = getRelativeDir(rutaTxt);
+		if (overwrite && !resultado.sinopsis.empty()) filePackage.RemoveFile(relativeDir);
 		std::string text = filePackage.GetFileText(relativeDir);
 		if (text.empty() && !resultado.sinopsis.empty()){
 			LOG_DEBUG("Storing text to bin with relative dir: %s\n", relativeDir.c_str());
 			filePackage.AddFileToDisk(relativeDir, NULL, 0, resultado.sinopsis);
 		}
 	} else {
+		if (overwrite && !resultado.sinopsis.empty()) dir.borrarArchivo(rutaTxt);
 		if (!dir.fileExists(rutaTxt.c_str()) && !resultado.sinopsis.empty()) {
 			guardarArchivoTexto(rutaTxt, resultado.sinopsis);
 		}
@@ -681,6 +976,10 @@ void Scrapper::guardarRecursos(SafeDownloadQueue& dwQueue, ScraperResult &result
 			default: continue;
 		}
 		std::string rutaImg = destDir + Constant::getFileSep() + resultado.filenameNoExt + ".png";
+		if (overwrite){
+			if (resultado.saveToBin) filePackage.RemoveFile(getRelativeDir(rutaImg));
+			else dir.borrarArchivo(rutaImg);
+		}
 		if (!dir.fileExists(rutaImg.c_str()) && !it->second.url.empty()) {
 			DownloadTask task;
 			task.url = it->second.url;
@@ -695,6 +994,69 @@ void Scrapper::guardarRecursos(SafeDownloadQueue& dwQueue, ScraperResult &result
 }
 
 
+
+/* Borra los datos de scrapeo de un sistema o de un solo juego. */
+int Scrapper::deleteScrappedData(ConfigEmu& emulatorCfg, const std::string& onlyGame){
+	dirutil dir;
+	std::string assetsdir = dir.getPathPrefix(emulatorCfg.assets);
+	if (assetsdir.empty()) return 0;
+
+	const char sep = Constant::tempFileSep[0];
+	if (assetsdir[assetsdir.size() - 1] != sep && assetsdir[assetsdir.size() - 1] != '/' && assetsdir[assetsdir.size() - 1] != '\\'){
+		assetsdir += sep;
+	}
+
+	const bool saveToBin = CfgLoader::configMain[cfg::packedImages].valueBool;
+	int removed = 0;
+
+	if (saveToBin){
+		std::string packetAssetsFile = dir.getPathPrefix(emulatorCfg.assets + Constant::getFileSep() + SCRAPPING_DAT);
+		FilePackage package;
+		if (package.Load(packetAssetsFile)){
+			const int before = package.GetFileCount();
+			if (onlyGame.empty()){
+				std::vector<std::string> prefixes;
+				for (int i = 0; i < ASSETS_MAX; i++){
+					prefixes.push_back(std::string(ASSETS_DIR[i]) + Constant::getFileSep());
+				}
+				package.RemoveFilesByPrefixes(prefixes);
+			} else {
+				std::vector<std::string> names;
+				for (int i = 0; i < ASSETS_MAX; i++){
+					const std::string sub = std::string(ASSETS_DIR[i]) + Constant::getFileSep();
+					names.push_back(sub + onlyGame + ".png");
+					names.push_back(sub + onlyGame + ".txt");
+				}
+				package.RemoveFiles(names);
+			}
+			removed += before - package.GetFileCount();
+		}
+	}
+
+	// Ficheros sueltos (cuando packedImages=no, o restos de una etapa anterior).
+	for (int i = 0; i < ASSETS_MAX; i++){
+		const std::string subPath = assetsdir + ASSETS_DIR[i];
+		if (onlyGame.empty()){
+			if (dir.dirExists(subPath.c_str())){
+				dir.borrarDir(subPath);
+				removed++;
+			}
+		} else {
+			const char* exts[2] = {".png", ".txt"};
+			for (int e = 0; e < 2; e++){
+				const std::string f = subPath + Constant::getFileSep() + onlyGame + exts[e];
+				if (dir.fileExists(f.c_str())){
+					dir.borrarArchivo(f);
+					removed++;
+				}
+			}
+		}
+	}
+
+	LOG_INFO("Scraper: borrados %d elementos de '%s'%s%s\n", removed, emulatorCfg.name.c_str(),
+		onlyGame.empty() ? "" : " / ", onlyGame.c_str());
+	return removed;
+}
 
 void Scrapper::ShutdownScrapper() {
 	InterlockedExchange(&CurlClient::g_abortScrapping, 1); // Avisar a todos para cerrar recursos

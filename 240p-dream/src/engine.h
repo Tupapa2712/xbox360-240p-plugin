@@ -33,7 +33,7 @@ static inline void salviaFlip(SDL_Surface* s){
 }
 
 //Definimos un tamanyo de fuente base de 24, que va bien a una resolucion 720
-const int BASE_FONT_HEIGHT = 24;
+const int BASE_FONT_HEIGHT = 20;
 
 class Engine{
     public:

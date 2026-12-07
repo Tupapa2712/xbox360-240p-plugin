@@ -1,0 +1,6 @@
+# 240p Dream - defaults Atari 2600 nativos
+stella2014_color_depth=0
+stella2014_palette=0
+stella2014_mix_frames=0
+stella2014_low_pass_filter=0
+stella2014_paddle_analog_response=0

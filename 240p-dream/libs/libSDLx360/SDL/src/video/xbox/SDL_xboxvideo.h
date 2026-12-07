@@ -125,6 +125,9 @@ void SDL_XBOX_GetPluginStatus(unsigned int *plugin_ver, unsigned int *plugin_mod
 int  SDL_XBOX_IsT240Loaded(void);
 void SDL_XBOX_SetCrtSuperResWidth(int super_w);
 int  SDL_XBOX_GetCrtSuperResWidth(void);
+int  SDL_XBOX_SetPalBackBuffer(int enable);
+int  SDL_XBOX_GetBackBufferHeight(void);
+void SDL_XBOX_SetPal240Mode(int enable);
 
 #endif /* _SDL_nullvideo_h */
 

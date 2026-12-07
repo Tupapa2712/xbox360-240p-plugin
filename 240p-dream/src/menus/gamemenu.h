@@ -175,7 +175,18 @@ class GameMenu : public Engine{
 		void showLangSystemMessage(std::string, uint32_t);
 		void showProgressMessage(std::string, float, uint32_t);
 		void startScrapping();
+	void scrapGameFile(const std::string& rompath, int gameId = -1);
+	void requestDeleteScrapForFile(const std::string& rompath);
+	void reloadScrapPackage();
+	void openGameActions(ListMenu& listMenu, GameFile* game);
+	void processGameActions(ListMenu& listMenu);
+	void processScrapeOptions(ListMenu& listMenu);
+	void processSearchResults(ListMenu& listMenu);
+	void startGameActionSearch();
+	void drawGameActions(ListMenu& listMenu);
+	static void onScrapNameEntered(const std::string& text, void* userData);
 		void showScrapProcess(ListMenu &listMenu);
+	void drawPS2Background();
 		void loadGameAchievements(unzippedFileInfo& unzipped);
 		void showAchievementMessage(const std::string &line1Str, const std::string &line2Str, const std::string &line3Str, SDL_Surface *badge);
 		void clearOverlay();
@@ -214,6 +225,36 @@ class GameMenu : public Engine{
 		int status;
 		int lastStatus;
 		bool onscreenKeyboard;
+		/* Menu de acciones del juego (X en la lista). */
+		int gameActionIdx;
+		int gameActionPending;
+		uint32_t gameActionConfirmUntil;
+		int gameActionScreen;       // 0 = acciones, 1 = opciones de scrapeo
+		int gameActionScrapeIdx;    // fila dentro de opciones de scrapeo
+		int gameActionScrapeSource; // 0 ScreenScraper, 1 TheGamesDB
+		int gameActionScrapeRegion; // indice en cfgLoader->region
+		int gameActionScrapeLang;   // indice en cfgLoader->idioma
+		int gameActionScrapeMedia;  // SCRAP_GAMES
+		std::string gameActionScrapeName;
+		bool gameActionNameEditingOptions;
+		int gameActionResultIdx;
+		bool gameActionSearching;
+		uint32_t gameActionSearchStart;
+		long gameActionSearchVersion;
+		std::vector<ScrapSearchResult> gameActionResults;
+		std::vector<SDL_Surface*> gameActionThumbs;
+		bool forceAssetReload;
+		std::string gameActionRom;
+		std::string gameActionTitle;
+		float gameActionAnimX;
+		bool gameActionWaitingName;
+		uint32_t gameActionWaitUntil;
+		SDL_Surface* gameActionBackdrop;
+		SDL_Surface* gameActionPanel;
+		int gameActionPanelW;
+		int gameActionPanelH;
+		void rebuildGameActionPanel();
+		void freeGameActionSurfaces();
 		SDL_Rect rectFps;
 		/* Ultima posicion dibujada de la reticula del lightgun, para borrarla en el
 		 * frame siguiente (mismo patron que los contadores de FPS/memoria). Una por

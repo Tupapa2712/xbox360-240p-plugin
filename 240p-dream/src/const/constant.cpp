@@ -6,28 +6,28 @@ char Constant::tempFileSep[2];
 float aspectRatioValues [] = {4/3.0f, 4/3.0f, 3/2.0f, 8/7.0f, 10/9.0f, 1, 5/4.0f, 16/9.0f, 16/10.0f, -1};
 
 svColor Constant::colors[clTotalColors] = {
-	{{0, 0, 0} , 0},			//clBackground
-	{{1, 1, 1} , 0},			//clBlack (1,1,1 en vez de 0,0,0 para que alpha-fixup shader lo distinga de píxel vacío)
-	{{0xFF, 0xFF, 0xFF} , 0},	//clWhite
-	{{241, 222, 19}, 255},		//clYellow
-	{{255, 0, 0}, 0},			//clRed
-	{{76, 194, 255}, 255},		//clBlue
-	{{183, 161, 56}, 0},		//clBkgMenuDarker
-	{{247, 221, 114}, 0},		//clBkgMenu
-	{{237, 221, 150}, 255},		//clBkgMenuLighter
-	{{40, 40, 40}, 0xFF},		//clBG
-	{{200, 200, 200}, 255},		//clBorder
-	{{128, 128, 128}, 255},		//clMenuBars
-	{{138, 207, 178}, 255},		//clTxtNavBar
-	{{160, 160, 160}, 255},		//clDarkGray
-	{{200, 200, 200}, 255},		//clSwitchEnabled
-	{{77, 77, 77}, 255},		//clSwitchEnabled
-	{{57, 72, 93}, 255},		//clPaleBlue
-	{{59,59,59}	 , 255},		//clAskTitle
-	{{69,69,69}	 , 255},		//clAskBg 	
-	{{91,91,91}	 , 255},		//clAskLine 
-	{{190,190,190}, 255},		//clAskText 
-	{{0,255,197}, 255}		    //clHighligtOption
+	{{2, 12, 7} , 0},			//clBackground
+	{{1, 1, 1} , 0},			//clBlack
+	{{225, 255, 235} , 0},		//clWhite
+	{{120, 255, 170}, 255},		//clYellow
+	{{255, 70, 70}, 0},			//clRed
+	{{70, 230, 150}, 255},		//clBlue
+	{{8, 45, 26}, 0},			//clBkgMenuDarker
+	{{24, 105, 60}, 0},			//clBkgMenu
+	{{45, 150, 88}, 255},		//clBkgMenuLighter
+	{{4, 20, 11}, 0xFF},		//clBG
+	{{55, 165, 100}, 255},		//clBorder
+	{{28, 90, 55}, 255},		//clMenuBars
+	{{150, 235, 180}, 255},		//clTxtNavBar
+	{{100, 135, 110}, 255},		//clDarkGray
+	{{130, 255, 175}, 255},		//clSwitchEnabled
+	{{45, 70, 55}, 255},		//clSwitchDisabled
+	{{18, 65, 40}, 255},		//clPaleBlue
+	{{10, 45, 28}	 , 255},		//clAskTitle
+	{{8, 35, 22}	 , 255},		//clAskBg
+	{{40, 125, 78}	 , 255},		//clAskLine
+	{{205, 245, 220}, 255},		//clAskText
+	{{70, 255, 140}, 255}		//clHighligtOption
 }; 
 
 const int LIGHTGUN_SIZES[LIGHTGUN_SIZES_COUNT] = {100, 80, 60, 40};

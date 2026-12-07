@@ -43,6 +43,9 @@ static int video_height = 720;
 		int  SDL_XBOX_IsT240Loaded(void);
 		void SDL_XBOX_SetCrtSuperResWidth(int super_w);
 		int  SDL_XBOX_GetCrtSuperResWidth(void);
+		int  SDL_XBOX_SetPalBackBuffer(int enable);
+		int  SDL_XBOX_GetBackBufferHeight(void);
+		void SDL_XBOX_SetPal240Mode(int enable);
 	}
 #elif defined(WIN)
 	//SDL_SWSURFACE | SDL_HWSURFACE | SDL_DOUBLEBUF | SDL_FULLSCREEN
@@ -124,7 +127,8 @@ enum status_emu
 	EMU_MENU, 
 	EMU_MENU_OVERLAY,
 	EMU_MENU_FILTER,
-	EMU_MENU_IMAGE_VIEWER
+	EMU_MENU_IMAGE_VIEWER,
+	EMU_MENU_GAME_ACTIONS
 };
 
 

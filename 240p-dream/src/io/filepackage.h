@@ -26,6 +26,14 @@ public:
     std::string GetFileText(const std::string& fileName);
     bool SetFileText(const std::string& fileName, const std::string& text);
 
+    /* Borrado de entradas. Reconstruye el paquete en disco sin las entradas
+     * afectadas (el formato es append-only, asi que no se puede borrar in situ). */
+    bool RemoveFile(const std::string& fileName);
+    bool RemoveFiles(const std::vector<std::string>& fileNames);
+    bool RemoveFilesByPrefix(const std::string& prefix);
+    bool RemoveFilesByPrefixes(const std::vector<std::string>& prefixes);
+    bool RemoveFilesBySuffix(const std::string& suffix);
+
     void GetFileNames(std::vector<std::string>& names) const;
     int GetFileCount() const;
 
@@ -39,6 +47,7 @@ private:
 
     bool appendToDisk(const std::string& fileName, const unsigned char* data, std::size_t dataSize, const std::string& text);
     void writeIndex(std::ostream& out) const;
+    bool rebuildFiltered(const std::vector<std::string>& matches, int mode); // 0=exactos, 1=prefijo, 2=sufijo
 
     std::map<std::string, FileEntry> m_entries;
     std::vector<unsigned char> m_readBuf; // buffer reused by GetFile; pointer valid until next GetFile on this instance

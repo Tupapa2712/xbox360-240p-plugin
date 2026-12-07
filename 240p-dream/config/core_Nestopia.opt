@@ -1,0 +1,9 @@
+# 240p Dream - defaults NES nativos (paleta CXA2025AS, sin filtro NTSC)
+nestopia_favored_system=0
+nestopia_fds_auto_insert=0
+nestopia_blargg_ntsc_filter=0
+nestopia_palette=0
+nestopia_overscan_v_top=8
+nestopia_overscan_v_bottom=8
+nestopia_overscan_h_left=0
+nestopia_overscan_h_right=0

@@ -1,0 +1,15 @@
+# 240p Dream - defaults N64: salida x2, glN64, framebuffer on, sin filtros
+# Global (Default) | 640x240 (1x) | 1280x240 (2x) | 1920x240 (3x) | 2560x240 (4x) | 256x240 | 320x240
+dream_crt_super_res=2
+# Recompilador | Interprete
+xbox64_cpu=0
+# Desactivado | Activado
+xbox64_framebuffer=1
+# Controller Pak | Ninguno | Rumble Pak
+xbox64_pak=2
+# glN64 | Rice
+xbox64_plugin=0
+# Desactivado | Activado (2xSaI)
+xbox64_2xsai=0
+# Auto | Activado | Desactivado (filtro de framebuffer)
+xbox64_fb_bilineal=0

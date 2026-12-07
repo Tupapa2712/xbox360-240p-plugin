@@ -1,5 +1,7 @@
 #include "gamemenu.h"
 
+#include <math.h>
+#include <iterator>
 #include <gfx/SDL_gfxPrimitives.h>
 #include <gfx/SDL_rotozoom.h>
 #include <gfx/gfx_utils.h>
@@ -7,6 +9,7 @@
 #include <io/dirutil.h>
 #include <beans/structures.h>
 #include <so/launcher.h>
+#include <so/soutils.h>
 #include <libretro/libretro.h>
 #include <utils/langmanager.h>
 #include <menus/mameparser.h>
@@ -25,6 +28,28 @@ GameMenu::GameMenu(CfgLoader *cfgLoader) : m_csInited(false)
     status = EMU_MENU;
 	lastStatus = EMU_MENU;
 	onscreenKeyboard = false;
+	gameActionIdx = 0;
+	gameActionPending = -1;
+	gameActionConfirmUntil = 0;
+	gameActionScreen = 0;
+	gameActionScrapeIdx = 0;
+	gameActionScrapeSource = 0;
+	gameActionScrapeRegion = 0;
+	gameActionScrapeLang = 0;
+	gameActionScrapeMedia = 0;
+	gameActionNameEditingOptions = false;
+	gameActionResultIdx = 0;
+	gameActionSearching = false;
+	gameActionSearchStart = 0;
+	gameActionSearchVersion = -1;
+	gameActionAnimX = 0.0f;
+	forceAssetReload = false;
+	gameActionWaitingName = false;
+	gameActionWaitUntil = 0;
+	gameActionBackdrop = NULL;
+	gameActionPanel = NULL;
+	gameActionPanelW = 0;
+	gameActionPanelH = 0;
 	/* Reticula del lightgun: sin dibujar todavia, asi que no hay rect que borrar. */
 	for (int i = 0; i < MAX_PLAYERS; i++){
 		crosshairDrawn[i] = false;
@@ -134,6 +159,7 @@ GameMenu::~GameMenu(){
 	if (memSurface) SDL_FreeSurface(memSurface);
 	if (filterAlphaRec) SDL_FreeSurface(filterAlphaRec);
 	if (infoBtnSrf) SDL_FreeSurface(infoBtnSrf);
+	freeGameActionSurfaces();
 
 	for (int i=0; i < (int)messages.size(); i++) {
 		SDL_FreeSurface(messages[i].cache);
@@ -404,10 +430,90 @@ void GameMenu::refreshScreen(ListMenu &listMenu){
     }
 }
 
+/* Fondo animado estilo PS2 en verde: gradiente oscuro + cintas sinusoidales
+ * y particulas. Se dibuja en CPU sobre el overlay del menu. */
+void GameMenu::drawPS2Background(){
+	if (!overlay) return;
+
+	const int w = overlay->w;
+	const int h = overlay->h;
+	const Uint32 now = SDL_GetTicks();
+	const float t = now * 0.001f;
+
+	// Gradiente cacheado: se genera una vez y se copia con un solo blit.
+	static SDL_Surface* grad = NULL;
+	static int gradW = 0, gradH = 0, gradBpp = 0;
+	if (!grad || gradW != w || gradH != h || gradBpp != overlay->format->BitsPerPixel){
+		if (grad) SDL_FreeSurface(grad);
+		grad = SDL_CreateRGBSurface(SDL_SWSURFACE, w, h, overlay->format->BitsPerPixel,
+			overlay->format->Rmask, overlay->format->Gmask, overlay->format->Bmask, overlay->format->Amask);
+		gradW = w; gradH = h; gradBpp = overlay->format->BitsPerPixel;
+		if (grad){
+			for (int y = 0; y < h; y += 4){
+				const int g = 10 + (y * 22) / (h > 0 ? h : 1);
+				SDL_Rect r = {0, y, w, 4};
+				SDL_FillRect(grad, &r, SDL_MapRGB(grad->format, 2, g, 7));
+			}
+		}
+	}
+	if (grad) SDL_BlitSurface(grad, NULL, overlay, NULL);
+
+	// Cintas estilo PS2 (3 en vez de 4, paso 12: mismo efecto, menos coste).
+	for (int band = 0; band < 3; band++){
+		const int baseY = (int)(h * (0.44f + band * 0.10f));
+		const int amp   = 10 + band * 7;
+		const int alpha = 70 - band * 16;
+		const int r = 20 + band * 12;
+		const int g = 155 + band * 22;
+		const int b = 70 + band * 18;
+		int prevX = 0;
+		int prevY = baseY + (int)(sinf(t * (0.9f + band * 0.13f) + band) * amp);
+		for (int x = 12; x <= w; x += 12){
+			const float ph = x * 0.010f + t * (0.9f + band * 0.13f) + band * 1.7f;
+			const int y = baseY + (int)(sinf(ph) * amp + sinf(ph * 0.37f - t * 0.5f) * (amp / 2));
+			lineRGBA(overlay, prevX, prevY, x, y, r, g, b, alpha);
+			prevX = x;
+			prevY = y;
+		}
+	}
+
+	// Particulas flotantes (menos y mas pequenas).
+	for (int i = 0; i < 16; i++){
+		const float speed = 0.006f + (i % 5) * 0.002f;
+		const float px = fmodf(i * 71.0f + now * speed, (float)w);
+		const float py = h * 0.5f + sinf(now * 0.0012f + i * 0.9f) * h * 0.34f;
+		const int rad = 1 + (i % 2);
+		filledCircleRGBA(overlay, (int)px, (int)py, rad, 70, 255, 140, 90 - (i % 4) * 12);
+	}
+}
+
 void GameMenu::drawSelectedGameAssets(ListMenu &listMenu, GameFile *game){
 	const ConfigEmu emu = *cfgLoader->getCfgEmu();
 
-	if (listMenu.updateAssets){
+	// Tras scrapear/borrar, invalidar las superficies cacheadas: el fichero
+	// cambia pero la ruta es la misma y el loader no recargaria solo.
+	const bool forceAssets = forceAssetReload;
+	if (forceAssets){
+		forceAssetReload = false;
+		const std::string imgIds[3] = {SNAP, SNAPTIT, BOX2D};
+		for (int i = 0; i < 3; i++){
+			Image& img = menuImages[imgIds[i]];
+			if (TryEnterCriticalSection(img.m_objCS)){
+				img.closeImage();
+				img.clearAttempts();
+				LeaveCriticalSection(img.m_objCS);
+			}
+		}
+		TextArea& syn = menuTextAreas[SYNOPSIS];
+		if (TryEnterCriticalSection(syn.m_objCS)){
+			syn.clear();
+			syn.clearAttempts();
+			syn.setFilepath("");
+			LeaveCriticalSection(syn.m_objCS);
+		}
+	}
+
+	if (listMenu.updateAssets || forceAssets){
 		const std::string assetsDir = dirutil::getPathPrefix(emu.assets) + std::string(Constant::tempFileSep);
 		// Labels inline (bajo lock para no chocar con createMenuImages)
 		if (game->gameData != NULL){
@@ -1089,6 +1195,12 @@ void GameMenu::showScrapProcess(ListMenu &listMenu){
 	} else if (Scrapper::g_status.abortType == ABORT_SCRAP_END){
 		configMenus->stopScrapping(NULL);
 		Scrapper::g_status.abortType = ABORT_NONE;
+		// Refrescar paquete de imagenes, portadas y sinopsis tras scrapear.
+		reloadScrapPackage();
+		listMenu.updateAssets = true;
+		for (std::size_t i = 0; i < listMenu.filteredGames.size(); i++){
+			if (listMenu.filteredGames[i]) listMenu.filteredGames[i]->cache = NULL;
+		}
 	}
 }
 
@@ -1928,6 +2040,9 @@ void GameMenu::exitCoreToFrontend(){
 }
 
 void GameMenu::setEmuStatus(int tmpStat){
+	if (status == EMU_MENU_GAME_ACTIONS && tmpStat != EMU_MENU_GAME_ACTIONS){
+		freeGameActionSurfaces();
+	}
 	if (status == EMU_MENU_IMAGE_VIEWER){
 		//No queremos volver al visor de imagenes
 		lastStatus = EMU_MENU;
@@ -2565,6 +2680,737 @@ void GameMenu::startScrapping(){
 	if (emuThreadedScrapper.size() > 0){
 		Scrapper::StartScrappingAsync(emuThreadedScrapper, config);
 	}
+}
+
+/* Scrapea solo el juego seleccionado en la lista (atajo X). */
+void GameMenu::scrapGameFile(const std::string& rompath, int gameId){
+	if (rompath.empty()) return;
+	if (Scrapper::isScrapping()){
+		showLangSystemMessage("msg.scrapinprogress", 3000);
+		return;
+	}
+
+	ConfigEmu emu = *cfgLoader->getCfgEmu();
+
+	ScrapperConfig config;
+	if ((gameActionScreen == 1 || gameActionScreen == 2) && cfgLoader){
+		config.origin = static_cast<SCRAP_FROM>(gameActionScrapeSource);
+		config.scrapArtType = static_cast<SCRAP_GAMES>(gameActionScrapeMedia);
+		if (!cfgLoader->region.empty()){
+			const int r = gameActionScrapeRegion % (int)cfgLoader->region.size();
+			config.regionPreferida = cfgLoader->region[r].shortName;
+		} else {
+			config.regionPreferida = cfgLoader->configMain[cfg::scrapRegion].valueStr;
+		}
+		if (!cfgLoader->idioma.empty()){
+			const int l = gameActionScrapeLang % (int)cfgLoader->idioma.size();
+			config.lenguaPreferida = cfgLoader->idioma[l].shortName;
+		} else {
+			config.lenguaPreferida = cfgLoader->configMain[cfg::scrapLang].valueStr;
+		}
+	} else {
+		config.lenguaPreferida = cfgLoader->configMain[cfg::scrapLang].valueStr;
+		config.regionPreferida = cfgLoader->configMain[cfg::scrapRegion].valueStr;
+		config.origin = static_cast<SCRAP_FROM>(cfgLoader->configMain[cfg::scrapOrigin].valueInt);
+		config.scrapArtType = static_cast<SCRAP_GAMES>(configMenus->getScrapGamesSelection());
+	}
+	config.apiKeyTGDB = cfgLoader->configMain[cfg::apikeytgdb].valueStr;
+	config.onlyFile = rompath;
+	config.gameId = gameId;
+	// En opciones de scrapeo, "Todos" fuerza re-descarga; el resto respeta el
+	// filtro elegido (solo si falta ese tipo de dato). El scrape rapido fuerza.
+	config.forceRepack = (gameActionScreen == 2) ? true
+		: ((gameActionScreen == 1) ? (gameActionScrapeMedia == SCRAP_ALL) : true);
+
+	std::vector<ConfigEmu> emus;
+	emus.push_back(emu);
+	Scrapper::g_status.total = 1;
+	Scrapper::StartScrappingAsync(emus, config);
+}
+
+/* Borra los datos de scrapeo del juego seleccionado (atajo START, doble pulsacion). */
+void GameMenu::requestDeleteScrapForFile(const std::string& rompath){
+	if (rompath.empty()) return;
+
+	static std::string pendingPath;
+	static uint32_t pendingAt = 0;
+
+	if (Scrapper::isScrapping()){
+		showLangSystemMessage("msg.scrapinprogress", 3000);
+		return;
+	}
+
+	dirutil dir;
+	const std::string game = dir.getFileNameNoExt(rompath);
+
+	if (pendingPath == rompath && pendingAt != 0 && SDL_GetTicks() - pendingAt <= 6000){
+		ConfigEmu& emu = *cfgLoader->getCfgEmu();
+		const int total = Scrapper::deleteScrappedData(emu, game);
+		pendingPath.clear();
+		pendingAt = 0;
+		reloadScrapPackage();
+		showSystemMessage(LanguageManager::instance()->get("msg.scrap.delete.game.done") + " " + Constant::TipoToStr(total), 3000);
+	} else {
+		pendingPath = rompath;
+		pendingAt = SDL_GetTicks();
+		showLangSystemMessage("msg.scrap.delete.game.confirm", 4000);
+	}
+}
+
+/* Recarga images.bin tras scrapear o borrar, para que la lista no use offsets
+ * viejos (el paquete se reconstruye al borrar). */
+void GameMenu::reloadScrapPackage(){
+	if (!cfgLoader) return;
+	forceAssetReload = true;
+	ConfigEmu* emu = cfgLoader->getCfgEmu();
+	if (!emu) return;
+	dirutil dir;
+	const std::string assetsDir = getAssetsDir(emu);
+	const std::string packetAssetsFile = dir.getPathPrefix(assetsDir + Constant::getFileSep() + SCRAPPING_DAT);
+	if (dir.fileExists(packetAssetsFile.c_str())){
+		filePackage.Load(packetAssetsFile.c_str());
+	}
+}
+
+/* -------------------------------------------------------------------------
+ * Menu de acciones del juego (X en la lista)
+ * ------------------------------------------------------------------------- */
+
+static std::string scrapNamePathFor(const std::string& rom){
+	dirutil dir;
+	if (rom.empty() || rom[0] == '@') return "";
+	return dir.getFolder(rom) + Constant::getFileSep() + dir.getFileNameNoExt(rom) + ".scrapname";
+}
+
+static std::string readScrapNameFor(const std::string& rom){
+	const std::string path = scrapNamePathFor(rom);
+	if (path.empty()) return "";
+	std::ifstream f(path.c_str(), std::ios::binary);
+	if (!f.is_open()) return "";
+	std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	// Quitar BOM UTF-8 y espacios/saltos de linea
+	if (s.size() >= 3 && (unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
+		s.erase(0, 3);
+	while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
+	std::size_t first = s.find_first_not_of(" \t\r\n");
+	if (first == std::string::npos) return "";
+	return s.substr(first);
+}
+
+void GameMenu::freeGameActionSurfaces(){
+	if (gameActionBackdrop){ SDL_FreeSurface(gameActionBackdrop); gameActionBackdrop = NULL; }
+	if (gameActionPanel){ SDL_FreeSurface(gameActionPanel); gameActionPanel = NULL; }
+	for (std::size_t i = 0; i < gameActionThumbs.size(); i++){
+		if (gameActionThumbs[i]) SDL_FreeSurface(gameActionThumbs[i]);
+	}
+	gameActionThumbs.clear();
+	gameActionPanelW = 0;
+	gameActionPanelH = 0;
+}
+
+void GameMenu::openGameActions(ListMenu& listMenu, GameFile* game){
+	if (!game || !overlay) return;
+	dirutil dir;
+	gameActionRom = game->longFileName;
+	gameActionTitle = game->gameTitle.empty() ? dir.getFileNameNoExt(gameActionRom) : game->gameTitle;
+	gameActionIdx = 0;
+	gameActionPending = -1;
+	gameActionConfirmUntil = 0;
+	gameActionScreen = 0;
+	gameActionScrapeIdx = 0;
+	gameActionScrapeSource = cfgLoader ? cfgLoader->configMain[cfg::scrapOrigin].valueInt : 0;
+	gameActionScrapeRegion = (cfgLoader && !cfgLoader->region.empty()) ? cfgLoader->idxRegion : 0;
+	gameActionScrapeLang = (cfgLoader && !cfgLoader->idioma.empty()) ? cfgLoader->idxIdioma : 0;
+	gameActionScrapeMedia = configMenus ? configMenus->getScrapGamesSelection() : 0;
+	gameActionScrapeName = readScrapNameFor(gameActionRom);
+	if (gameActionScrapeName.empty()) gameActionScrapeName = gameActionTitle;
+	gameActionNameEditingOptions = false;
+	gameActionResultIdx = 0;
+	gameActionSearching = false;
+	gameActionSearchStart = 0;
+	gameActionSearchVersion = -1;
+	gameActionResults.clear();
+	const int panelW = (overlay->w > 500) ? 440 : (overlay->w - 24);
+	gameActionAnimX = (overlay->w - panelW) / 2.0f + 24.0f;
+	gameActionWaitingName = false;
+	gameActionWaitUntil = 0;
+
+	// Foto estatica del menu (ya oscurecida): evita redibujar la lista entera
+	// y el fondo animado en cada frame mientras el dialogo esta abierto.
+	freeGameActionSurfaces();
+	gameActionBackdrop = SDL_CreateRGBSurface(SDL_SWSURFACE, overlay->w, overlay->h,
+		overlay->format->BitsPerPixel, overlay->format->Rmask, overlay->format->Gmask,
+		overlay->format->Bmask, overlay->format->Amask);
+	if (gameActionBackdrop){
+		SDL_BlitSurface(overlay, NULL, gameActionBackdrop, NULL);
+		boxRGBA(gameActionBackdrop, 0, 0, overlay->w - 1, overlay->h - 1, 0, 0, 0, 150);
+	}
+	rebuildGameActionPanel();
+
+	LOG_INFO("GameActions: abrir '%s'\n", gameActionRom.c_str());
+	setEmuStatus(EMU_MENU_GAME_ACTIONS);
+}
+
+void GameMenu::processGameActions(ListMenu& listMenu){
+	dirutil dir;
+	const int count = 5;
+	const uint32_t now = SDL_GetTicks();
+	static bool loggedEntry = false;
+	if (!loggedEntry){ LOG_INFO("GameActions: process entry\n"); loggedEntry = true; }
+
+	// El teclado nativo es modal: mientras esta abierto no procesamos A/B.
+	if (gameActionWaitingName){
+		if (now > gameActionWaitUntil) gameActionWaitingName = false;
+		else return;
+	}
+
+	if (gameActionSearching){
+		// Si aun no hay resultados, B cancela y el watchdog evita quedarse
+		// atrapado. Con resultados ya visibles, B lo gestiona la lista.
+		if (gameActionResults.empty() &&
+		    (joystick->inputs.getBtnTap(0, JOY_BUTTON_B) || (now - gameActionSearchStart) > 20000)){
+			Scrapper::CancelSearch();
+			gameActionSearching = false;
+			gameActionScreen = 1;
+			gameActionScrapeIdx = 5;
+			rebuildGameActionPanel();
+			return;
+		}
+		std::vector<ScrapSearchResult> res;
+		bool finished = false;
+		long version = 0;
+		Scrapper::GetSearchResults(res, finished, &version);
+		if (version != gameActionSearchVersion){
+			gameActionSearchVersion = version;
+			gameActionResults.swap(res);
+			gameActionScreen = 2;
+			gameActionResultIdx = (gameActionResults.empty()) ? 0 : gameActionResultIdx;
+			if (gameActionThumbs.size() < gameActionResults.size()){
+				gameActionThumbs.resize(gameActionResults.size(), (SDL_Surface*)NULL);
+			}
+			if (overlay){
+				for (std::size_t i = 0; i < gameActionResults.size(); i++){
+					if (gameActionThumbs[i]) continue;
+					const ScrapSearchResult& r = gameActionResults[i];
+					if (!r.thumbData.empty()){
+						gameActionThumbs[i] = Image::loadConvertedSurfaceFromMem(
+							reinterpret_cast<const unsigned char*>(r.thumbData.data()),
+							r.thumbData.size(), overlay->format);
+					}
+				}
+			}
+			if (finished) gameActionSearching = false;
+			rebuildGameActionPanel();
+		} else if (finished){
+			gameActionSearching = false;
+		}
+		if (gameActionResults.empty() && !finished){
+			return;
+		}
+	}
+
+	if (gameActionScreen == 1){
+		processScrapeOptions(listMenu);
+		return;
+	}
+	if (gameActionScreen == 2){
+		processSearchResults(listMenu);
+		return;
+	}
+
+	if (gameActionPending >= 0 && now > gameActionConfirmUntil){
+		gameActionPending = -1;
+		rebuildGameActionPanel();
+	}
+
+	if (joystick->inputs.getAnyTap(0, JOY_BUTTON_UP)){
+		LOG_INFO("GameActions: up\n");
+		gameActionIdx = (gameActionIdx + count - 1) % count;
+		gameActionPending = -1;
+		rebuildGameActionPanel();
+	} else if (joystick->inputs.getAnyTap(0, JOY_BUTTON_DOWN)){
+		LOG_INFO("GameActions: down\n");
+		gameActionIdx = (gameActionIdx + 1) % count;
+		gameActionPending = -1;
+		rebuildGameActionPanel();
+	}
+
+	if (joystick->inputs.getBtnTap(0, JOY_BUTTON_B)){
+		LOG_INFO("GameActions: B (volver)\n");
+		setEmuStatus(EMU_MENU);
+		return;
+	}
+
+	if (joystick->inputs.getBtnTap(0, JOY_BUTTON_A)){
+		LOG_INFO("GameActions: A idx=%d\n", gameActionIdx);
+		// Acciones con confirmacion: primero A, luego A otra vez.
+		const bool needsConfirm = (gameActionIdx == 2 || gameActionIdx == 3);
+		if (needsConfirm && gameActionPending != gameActionIdx){
+			gameActionPending = gameActionIdx;
+			gameActionConfirmUntil = now + 5000;
+			rebuildGameActionPanel();
+			return;
+		}
+		gameActionPending = -1;
+		LOG_INFO("GameActions: ejecutar %d\n", gameActionIdx);
+
+		switch (gameActionIdx){
+			case 0: // Opciones de scrapeo
+				gameActionScreen = 1;
+				gameActionScrapeIdx = 0;
+				rebuildGameActionPanel();
+				break;
+			case 1: // Scrapear este juego (rapido, valores actuales)
+				setEmuStatus(EMU_MENU);
+				scrapGameFile(gameActionRom);
+				break;
+			case 2: { // Borrar datos de scrapeo
+				ConfigEmu& emu = *cfgLoader->getCfgEmu();
+				const int total = Scrapper::deleteScrappedData(emu, dir.getFileNameNoExt(gameActionRom));
+				reloadScrapPackage();
+				showSystemMessage(LanguageManager::instance()->get("msg.scrap.delete.game.done") + " " + Constant::TipoToStr(total), 3000);
+				setEmuStatus(EMU_MENU);
+				break;
+			}
+			case 3: { // Borrar ROM
+				if (gameActionRom.empty() || gameActionRom[0] == '@'){
+					showSystemMessage(LanguageManager::instance()->get("menu.gameactions.romnotdeleted"), 3000);
+				} else if (dir.fileExists(gameActionRom.c_str()) && dir.borrarArchivo(gameActionRom)){
+					const std::string sidecar = scrapNamePathFor(gameActionRom);
+					if (!sidecar.empty() && dir.fileExists(sidecar.c_str())) dir.borrarArchivo(sidecar);
+					showSystemMessage(LanguageManager::instance()->get("menu.gameactions.romdeleted"), 3000);
+					setEmuStatus(EMU_MENU);
+					loadEmuCfg(listMenu);
+					return;
+				} else {
+					showSystemMessage(LanguageManager::instance()->get("menu.gameactions.romnotdeleted"), 3000);
+				}
+				setEmuStatus(EMU_MENU);
+				break;
+			}
+			case 4: // Cancelar
+				setEmuStatus(EMU_MENU);
+				break;
+		}
+	}
+}
+
+void GameMenu::rebuildGameActionPanel(){
+	if (!overlay) return;
+
+	TTF_Font* fontBig = Fonts::getFont(Fonts::FONTBIG);
+	TTF_Font* fontSmall = Fonts::getFont(Fonts::FONTSMALL);
+	const int panelW = (gameActionScreen == 2)
+		? ((overlay->w > 600) ? 560 : (overlay->w - 24))
+		: ((overlay->w > 500) ? 440 : (overlay->w - 24));
+	int rowH = face_h_big + 4;
+	int count = (gameActionScreen == 1) ? 8 : (gameActionScreen == 2 ? 5 : 5);
+	if (gameActionScreen == 2){
+		rowH = (overlay->h > 300) ? 52 : 38;
+		count = (overlay->h > 300) ? 5 : 4;
+	}
+	const int pad = 10;
+	const int panelH = face_h_big * 2 + count * rowH + face_h_small + pad * 2 + 8;
+
+	if (gameActionPanel && (gameActionPanelW != panelW || gameActionPanelH != panelH)){
+		SDL_FreeSurface(gameActionPanel);
+		gameActionPanel = NULL;
+	}
+	gameActionPanelW = panelW;
+	gameActionPanelH = panelH;
+	if (!gameActionPanel){
+		gameActionPanel = SDL_CreateRGBSurface(SDL_SWSURFACE, panelW, panelH,
+			overlay->format->BitsPerPixel, overlay->format->Rmask, overlay->format->Gmask,
+			overlay->format->Bmask, overlay->format->Amask);
+	}
+	if (!gameActionPanel) return;
+
+	SDL_FillRect(gameActionPanel, NULL, SDL_MapRGB(gameActionPanel->format, 4, 28, 16));
+	rectangleRGBA(gameActionPanel, 0, 0, panelW - 1, panelH - 1, 70, 220, 130, 255);
+	rectangleRGBA(gameActionPanel, 2, 2, panelW - 3, panelH - 3, 25, 100, 60, 255);
+
+	const SDL_Color white = Constant::colors[clWhite].sdlColor;
+	const SDL_Color black = Constant::colors[clBlack].sdlColor;
+	const SDL_Color green = Constant::colors[clHighligtOption].sdlColor;
+
+	const char* panelTitleKey = (gameActionScreen == 1) ? "menu.scrapeopt.title"
+		: (gameActionScreen == 2 ? "menu.scrapeopt.results" : "menu.gameactions.title");
+	Fonts::drawTextCentTransparent(gameActionPanel, fontBig,
+		LanguageManager::instance()->get(panelTitleKey).c_str(),
+		panelW / 2, pad + face_h_big / 2, true, true, green, 0);
+
+	std::string shownTitle = gameActionTitle;
+	const int titleMaxW = panelW - pad * 2;
+	if (Fonts::getSize(Fonts::FONTSMALL, shownTitle) > titleMaxW){
+		while (shownTitle.size() > 3 && Fonts::getSize(Fonts::FONTSMALL, shownTitle + "...") > titleMaxW){
+			std::size_t cut = shownTitle.size() - 1;
+			while (cut > 0 && ((unsigned char)shownTitle[cut] & 0xC0) == 0x80) cut--;
+			shownTitle.erase(cut);
+		}
+		if (shownTitle.size() > 3) shownTitle += "...";
+	}
+	Fonts::drawTextCentTransparent(gameActionPanel, fontSmall, shownTitle.c_str(),
+		panelW / 2, pad + face_h_big + face_h_small / 2, true, true, white, 0);
+
+	const int listY = face_h_big * 2 + pad;
+	if (gameActionScreen == 1){
+		std::string rows[8];
+		rows[0] = LanguageManager::instance()->get("menu.scrapeopt.name") + ": " + gameActionScrapeName;
+		rows[1] = LanguageManager::instance()->get("menu.scrapeopt.source") + ": " +
+			(gameActionScrapeSource == 0 ? "ScreenScraper" : "TheGamesDB");
+		std::string regionName = "";
+		std::string langName = "";
+		if (cfgLoader){
+			if (!cfgLoader->region.empty()){
+				const int r = gameActionScrapeRegion % (int)cfgLoader->region.size();
+				regionName = cfgLoader->region[r].desc;
+			}
+			if (!cfgLoader->idioma.empty()){
+				const int l = gameActionScrapeLang % (int)cfgLoader->idioma.size();
+				langName = cfgLoader->idioma[l].desc;
+			}
+		}
+		rows[2] = LanguageManager::instance()->get("menu.scrapeopt.region") + ": " + regionName;
+		rows[3] = LanguageManager::instance()->get("menu.scrapeopt.lang") + ": " + langName;
+		rows[4] = LanguageManager::instance()->get("menu.scrapeopt.media") + ": " +
+			LanguageManager::instance()->get("menu.scrap.games" + Constant::TipoToStr(gameActionScrapeMedia));
+		rows[5] = LanguageManager::instance()->get("menu.scrapeopt.search");
+		rows[6] = LanguageManager::instance()->get("menu.scrapeopt.start");
+		rows[7] = LanguageManager::instance()->get("menu.scrapeopt.back");
+
+		for (int i = 0; i < 8; i++){
+			const int y = listY + i * rowH;
+			const bool sel = (i == gameActionScrapeIdx);
+			std::string label = rows[i];
+			if (sel && i >= 1 && i <= 4) label = "< " + label + " >";
+			if (sel && i == 0) label += "  (A editar)";
+			const int maxLabelW = panelW - pad * 2 - 16;
+			while (label.size() > 3 && Fonts::getSize(fontBig, label) > maxLabelW){
+				std::size_t cut = label.size() - 1;
+				while (cut > 0 && ((unsigned char)label[cut] & 0xC0) == 0x80) cut--;
+				label.erase(cut);
+			}
+			if (sel){
+				SDL_Rect bar = {pad, y, panelW - pad * 2, rowH - 2};
+				SDL_FillRect(gameActionPanel, &bar, SDL_MapRGB(gameActionPanel->format, 35, 160, 85));
+				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, black, 0);
+			} else {
+				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, white, 0);
+			}
+		}
+	} else if (gameActionScreen == 2){
+		if (gameActionResults.empty() && gameActionSearching){
+			Fonts::drawTextCentTransparent(gameActionPanel, fontBig,
+				LanguageManager::instance()->get("menu.scrapeopt.searching").c_str(),
+				panelW / 2, listY + (count * rowH) / 2, true, true, white, 0);
+		} else if (gameActionResults.empty()){
+			Fonts::drawTextCentTransparent(gameActionPanel, fontBig,
+				LanguageManager::instance()->get("menu.scrapeopt.noresults").c_str(),
+				panelW / 2, listY + (count * rowH) / 2, true, true, white, 0);
+		} else {
+			const int n = (int)gameActionResults.size();
+			const int visible = count;
+			int first = gameActionResultIdx - visible / 2;
+			if (first < 0) first = 0;
+			if (first > n - visible) first = n - visible;
+			if (first < 0) first = 0;
+			const int thumbSize = rowH - 4;
+
+			for (int row = 0; row < visible; row++){
+				const int idx = first + row;
+				if (idx >= n) break;
+				const int y = listY + row * rowH;
+				const bool sel = (idx == gameActionResultIdx);
+
+				if (sel){
+					SDL_Rect bar = {pad, y, panelW - pad * 2, rowH - 2};
+					SDL_FillRect(gameActionPanel, &bar, SDL_MapRGB(gameActionPanel->format, 35, 160, 85));
+				}
+
+				// Miniatura de portada
+				SDL_Rect thumbDst = {pad + 2, y + 2, thumbSize, thumbSize};
+				SDL_Surface* thumb = (idx < (int)gameActionThumbs.size()) ? gameActionThumbs[idx] : NULL;
+				if (thumb){
+					int dw = thumbSize, dh = thumbSize;
+					if (thumb->w > 0 && thumb->h > 0){
+						if (thumb->w > thumb->h) dh = thumbSize * thumb->h / thumb->w;
+						else dw = thumbSize * thumb->w / thumb->h;
+					}
+					SDL_Rect dst = {pad + 2 + (thumbSize - dw) / 2, y + 2 + (thumbSize - dh) / 2, dw, dh};
+					SDL_SoftStretch(thumb, NULL, gameActionPanel, &dst);
+				} else {
+					SDL_FillRect(gameActionPanel, &thumbDst, SDL_MapRGB(gameActionPanel->format, 12, 55, 32));
+					Fonts::drawTextCentTransparent(gameActionPanel, fontSmall, "?",
+						thumbDst.x + thumbDst.w / 2, thumbDst.y + thumbDst.h / 2, true, true,
+						Constant::colors[clTxtNavBar].sdlColor, 0);
+				}
+
+				const int textX = pad + thumbSize + 10;
+				const int textMaxW = panelW - textX - pad - 4;
+				std::string name = gameActionResults[idx].name;
+				while (name.size() > 3 && Fonts::getSize(fontBig, name) > textMaxW){
+					std::size_t cut = name.size() - 1;
+					while (cut > 0 && ((unsigned char)name[cut] & 0xC0) == 0x80) cut--;
+					name.erase(cut);
+				}
+				const SDL_Color nameColor = sel ? Constant::colors[clBlack].sdlColor : white;
+				Fonts::drawTextTransparent(gameActionPanel, fontBig, name.c_str(), textX,
+					y + 3, nameColor, 0);
+
+				std::string sub = gameActionResults[idx].region;
+				if (!gameActionResults[idx].system.empty()){
+					if (!sub.empty()) sub += " - ";
+					sub += gameActionResults[idx].system;
+				}
+				while (sub.size() > 3 && Fonts::getSize(fontSmall, sub) > textMaxW){
+					std::size_t cut = sub.size() - 1;
+					while (cut > 0 && ((unsigned char)sub[cut] & 0xC0) == 0x80) cut--;
+					sub.erase(cut);
+				}
+				Fonts::drawTextTransparent(gameActionPanel, fontSmall, sub.c_str(), textX,
+					y + 3 + face_h_big,
+					sel ? Constant::colors[clBlack].sdlColor : Constant::colors[clTxtNavBar].sdlColor, 0);
+			}
+		}
+	} else {
+		const char* keys[5] = {
+			"menu.gameactions.scrapeoptions",
+			"menu.gameactions.scrape",
+			"menu.gameactions.deletescrap",
+			"menu.gameactions.deleterom",
+			"menu.gameactions.cancel"
+		};
+		for (int i = 0; i < count; i++){
+			const int y = listY + i * rowH;
+			std::string label = LanguageManager::instance()->get(keys[i]);
+			if (gameActionPending == i) label += "  (A)";
+			if (i == gameActionIdx){
+				SDL_Rect bar = {pad, y, panelW - pad * 2, rowH - 2};
+				SDL_FillRect(gameActionPanel, &bar, SDL_MapRGB(gameActionPanel->format, 35, 160, 85));
+				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, black, 0);
+			} else {
+				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, white, 0);
+			}
+		}
+	}
+
+	const std::string footer = LanguageManager::instance()->get("menu.gameactions.footer");
+	Fonts::drawTextCentTransparent(gameActionPanel, fontSmall, footer.c_str(),
+		panelW / 2, panelH - pad - face_h_small / 2, true, true,
+		Constant::colors[clTxtNavBar].sdlColor, 0);
+}
+
+void GameMenu::startGameActionSearch(){
+	int sysId = 0;
+	if (cfgLoader && cfgLoader->getCfgEmu()){
+		const std::string sys = cfgLoader->getCfgEmu()->system;
+		const std::size_t p = sys.find('_');
+		sysId = Constant::strToTipo<int>(p == std::string::npos ? sys : sys.substr(0, p));
+	}
+	Scrapper::CancelSearch();
+	Scrapper::StartSearchAsync(gameActionScrapeName, sysId);
+	gameActionScreen = 2;
+	gameActionSearching = true;
+	gameActionSearchStart = SDL_GetTicks();
+	gameActionSearchVersion = -1;
+	gameActionResultIdx = 0;
+	gameActionResults.clear();
+	for (std::size_t i = 0; i < gameActionThumbs.size(); i++){
+		if (gameActionThumbs[i]) SDL_FreeSurface(gameActionThumbs[i]);
+	}
+	gameActionThumbs.clear();
+	rebuildGameActionPanel();
+}
+
+void GameMenu::processScrapeOptions(ListMenu& listMenu){
+	const int count = 8;
+	const uint32_t now = SDL_GetTicks();
+	auto optSize = [](const std::vector<FieldIdDesc>& v){ return (int)v.size(); };
+
+	if (joystick->inputs.getAnyTap(0, JOY_BUTTON_UP)){
+		gameActionScrapeIdx = (gameActionScrapeIdx + count - 1) % count;
+		rebuildGameActionPanel();
+	} else if (joystick->inputs.getAnyTap(0, JOY_BUTTON_DOWN)){
+		gameActionScrapeIdx = (gameActionScrapeIdx + 1) % count;
+		rebuildGameActionPanel();
+	}
+
+	const bool left  = joystick->inputs.getAnyTap(0, JOY_BUTTON_LEFT);
+	const bool right = joystick->inputs.getAnyTap(0, JOY_BUTTON_RIGHT);
+	if ((left || right) && cfgLoader){
+		const int dir = right ? 1 : -1;
+		bool changed = false;
+		if (gameActionScrapeIdx == 1){
+			gameActionScrapeSource = (gameActionScrapeSource + 1) % 2;
+			changed = true;
+		} else if (gameActionScrapeIdx == 2 && !cfgLoader->region.empty()){
+			const int n = optSize(cfgLoader->region);
+			gameActionScrapeRegion = (gameActionScrapeRegion + dir + n) % n;
+			changed = true;
+		} else if (gameActionScrapeIdx == 3 && !cfgLoader->idioma.empty()){
+			const int n = optSize(cfgLoader->idioma);
+			gameActionScrapeLang = (gameActionScrapeLang + dir + n) % n;
+			changed = true;
+		} else if (gameActionScrapeIdx == 4){
+			gameActionScrapeMedia = (gameActionScrapeMedia + dir + TOTAL_SCRAP_GAMES) % TOTAL_SCRAP_GAMES;
+			changed = true;
+		}
+		if (changed) rebuildGameActionPanel();
+	}
+
+	if (joystick->inputs.getBtnTap(0, JOY_BUTTON_B)){
+		gameActionScreen = 0;
+		gameActionScrapeIdx = 0;
+		rebuildGameActionPanel();
+		return;
+	}
+
+	if (joystick->inputs.getBtnTap(0, JOY_BUTTON_A)){
+		if (gameActionScrapeIdx == 0){
+			gameActionNameEditingOptions = true;
+			gameActionWaitingName = true;
+			gameActionWaitUntil = now + 15000;
+			SOUtils::pedirTextoAsync(
+				LanguageManager::instance()->get("menu.scrapeopt.title"),
+				LanguageManager::instance()->get("menu.gameactions.rename.hint"),
+				gameActionScrapeName,
+				&GameMenu::onScrapNameEntered, this);
+		} else if (gameActionScrapeIdx == 5){ // Buscar y elegir
+			startGameActionSearch();
+		} else if (gameActionScrapeIdx == 6){ // Scrapear ahora (sin elegir)
+			setEmuStatus(EMU_MENU);
+			scrapGameFile(gameActionRom);
+		} else if (gameActionScrapeIdx == 7){ // Volver
+			gameActionScreen = 0;
+			gameActionScrapeIdx = 0;
+			rebuildGameActionPanel();
+		}
+	}
+}
+
+void GameMenu::processSearchResults(ListMenu& listMenu){
+	if (gameActionResults.empty()){
+		if (joystick->inputs.getBtnTap(0, JOY_BUTTON_B)){
+			Scrapper::CancelSearch();
+			gameActionSearching = false;
+			gameActionScreen = 1;
+			gameActionScrapeIdx = 5;
+			rebuildGameActionPanel();
+		}
+		return;
+	}
+	const int count = (int)gameActionResults.size();
+	if (joystick->inputs.getAnyTap(0, JOY_BUTTON_UP)){
+		gameActionResultIdx = (gameActionResultIdx + count - 1) % count;
+		rebuildGameActionPanel();
+	} else if (joystick->inputs.getAnyTap(0, JOY_BUTTON_DOWN)){
+		gameActionResultIdx = (gameActionResultIdx + 1) % count;
+		rebuildGameActionPanel();
+	}
+	if (joystick->inputs.getBtnTap(0, JOY_BUTTON_B)){
+		Scrapper::CancelSearch();
+		gameActionSearching = false;
+		gameActionScreen = 1;
+		gameActionScrapeIdx = 5;
+		rebuildGameActionPanel();
+		return;
+	}
+	if (joystick->inputs.getBtnTap(0, JOY_BUTTON_A)){
+		if (gameActionResultIdx >= 0 && gameActionResultIdx < count){
+			const int id = gameActionResults[gameActionResultIdx].id;
+			Scrapper::CancelSearch();
+			gameActionSearching = false;
+			setEmuStatus(EMU_MENU);
+			scrapGameFile(gameActionRom, id);
+		}
+	}
+}
+
+void GameMenu::drawGameActions(ListMenu& listMenu){
+	if (!overlay || !gameActionBackdrop) return;
+
+	// Fondo congelado (lista + oscurecido) en un solo blit.
+	SDL_BlitSurface(gameActionBackdrop, NULL, overlay, NULL);
+	if (!gameActionPanel) return;
+
+	const int w = overlay->w;
+	const int h = overlay->h;
+	const int panelW = gameActionPanelW;
+	const int panelH = gameActionPanelH;
+	const float targetX = (w - panelW) / 2.0f;
+	gameActionAnimX += (targetX - gameActionAnimX) * 0.30f;
+	if (fabs(gameActionAnimX - targetX) < 0.6f) gameActionAnimX = targetX;
+	if (gameActionAnimX < 0.0f) gameActionAnimX = 0.0f;
+	if (gameActionAnimX > (float)(w - panelW)) gameActionAnimX = (float)(w - panelW);
+	SDL_Rect dst = {(Sint16)((int)gameActionAnimX), (Sint16)((h - panelH) / 2), 0, 0};
+	SDL_BlitSurface(gameActionPanel, NULL, overlay, &dst);
+
+	static bool loggedDrawOk = false;
+	if (!loggedDrawOk){
+		LOG_INFO("GameActions: draw ok (panel %dx%d, font %d)\n", panelW, panelH, face_h_big);
+		loggedDrawOk = true;
+	}
+}
+
+void GameMenu::onScrapNameEntered(const std::string& text, void* userData){
+	GameMenu* gm = static_cast<GameMenu*>(userData);
+	if (!gm) return;
+	gm->gameActionWaitingName = false;
+	gm->gameActionWaitUntil = 0;
+	if (gm->gameActionRom.empty()) return;
+	std::string name = text;
+	while (!name.empty() && (name.back() == '\r' || name.back() == '\n' || name.back() == ' ' || name.back() == '\t')) name.pop_back();
+	std::size_t first = name.find_first_not_of(" \t\r\n");
+	if (first == std::string::npos) name.clear(); else name = name.substr(first);
+	if (name.empty()){
+		// Cancelar o dejar vacio: no tocar el nombre guardado ni rescrapear.
+		gm->gameActionNameEditingOptions = false;
+		gm->rebuildGameActionPanel();
+		return;
+	}
+	const std::string path = scrapNamePathFor(gm->gameActionRom);
+	if (!path.empty()){
+		std::ofstream f(path.c_str(), std::ios::binary | std::ios::trunc);
+		if (f.is_open()){
+			f.write(name.c_str(), name.size());
+			f.close();
+		}
+	}
+	if (gm->gameActionNameEditingOptions){
+		gm->gameActionScrapeName = name;
+		gm->gameActionNameEditingOptions = false;
+		gm->startGameActionSearch();
+		return;
+	}
+	gm->gameActionTitle = name;
+	gm->setEmuStatus(EMU_MENU);
+	gm->scrapGameFile(gm->gameActionRom);
+}
+
+/* Envoltorios para el menu de Scrapper de GestorMenus, que no puede incluir
+ * gamemenu.h (dependencia circular). */
+extern GameMenu *gameMenu;
+
+std::string scrapCurrentGameFromMenu(){
+	if (!gameMenu || romPaths.rompath.empty() ||
+		(gameMenu->getEmuStatus() != EMU_MENU_OVERLAY && gameMenu->getEmuStatus() != EMU_STARTED)){
+		return LanguageManager::instance()->get("msg.scrap.nogame");
+	}
+	gameMenu->scrapGameFile(romPaths.rompath);
+	return std::string("");
+}
+
+std::string deleteCurrentGameScrapFromMenu(){
+	if (!gameMenu || romPaths.rompath.empty() ||
+		(gameMenu->getEmuStatus() != EMU_MENU_OVERLAY && gameMenu->getEmuStatus() != EMU_STARTED)){
+		return LanguageManager::instance()->get("msg.scrap.nogame");
+	}
+	gameMenu->requestDeleteScrapForFile(romPaths.rompath);
+	return std::string("");
+}
+
+void reloadScrapPackageFromMenu(){
+	if (gameMenu) gameMenu->reloadScrapPackage();
 }
 
 

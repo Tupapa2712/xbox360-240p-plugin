@@ -1,0 +1,9 @@
+# 240p Dream - defaults Mega Drive/Genesis nativos
+genesis_plus_gx_region_detect=0
+genesis_plus_gx_vdp_mode=0
+genesis_plus_gx_bios=0
+genesis_plus_gx_system_bram=0
+genesis_plus_gx_add_on=0
+genesis_plus_gx_blargg_ntsc_filter=0
+genesis_plus_gx_lcd_filter=0
+genesis_plus_gx_audio_filter=0

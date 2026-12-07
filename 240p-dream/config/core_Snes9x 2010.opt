@@ -1,0 +1,7 @@
+# 240p Dream - defaults SNES 2010 nativos
+snes9x_2010_region=0
+snes9x_2010_aspect=0
+snes9x_2010_msu1_enhanced_audio=1
+snes9x_2010_audio_interpolation=0
+snes9x_2010_blargg=0
+snes9x_2010_frameskip=0

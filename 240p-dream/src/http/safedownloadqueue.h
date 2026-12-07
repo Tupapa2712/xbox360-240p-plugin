@@ -43,11 +43,12 @@ class SafeDownloadQueue {
 private:
     std::queue<DownloadTask> tasks;
     bool finished;
+    int active; // tareas sacadas de la cola que aun se estan procesando
     SDL_mutex* mutex;
     SDL_cond* cond; // Variable de condición para notificar cambios
 
 public:
-    SafeDownloadQueue() : finished(false) {
+    SafeDownloadQueue() : finished(false), active(0) {
         mutex = SDL_CreateMutex();
         cond = SDL_CreateCond();
     }
@@ -77,12 +78,28 @@ public:
         if (!tasks.empty()) {
             task = tasks.front();
             tasks.pop();
+            active++;
             SDL_UnlockMutex(mutex);
             return true;
         }
 
         SDL_UnlockMutex(mutex);
         return false; // Cola vacía y finished == true
+    }
+
+    /* El consumidor avisa de que ha terminado la tarea sacada con pop(). */
+    void taskDone() {
+        SDL_LockMutex(mutex);
+        if (active > 0) active--;
+        SDL_UnlockMutex(mutex);
+    }
+
+    /* true = no queda nada en cola ni en proceso. */
+    bool idle() {
+        SDL_LockMutex(mutex);
+        const bool ret = tasks.empty() && active == 0;
+        SDL_UnlockMutex(mutex);
+        return ret;
     }
 
     void setFinished() {

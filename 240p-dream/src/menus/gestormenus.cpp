@@ -25,6 +25,12 @@
 
 #include <http/pugixml.hpp>
 
+/* Implementadas en gamemenu.cpp: necesitan la clase GameMenu completa. */
+extern CfgLoader *cfgLoader;
+std::string scrapCurrentGameFromMenu();
+std::string deleteCurrentGameScrapFromMenu();
+void reloadScrapPackageFromMenu();
+
 SDL_Surface* GestorMenus::imgText;
 
 std::string syncOptionsStrings[TOTAL_VIDEO_SYNC];
@@ -853,12 +859,12 @@ void GestorMenus::poblarMenuVideo(Menu* menuVideo, CfgLoader *refConfig){
 	/* 240p Dream CRT SwitchRes Horizontal Resolution (indices 0..3 preservados; 4=256x240, 5=320x240) */
 	{
 		std::vector<std::string> superResList;
-		superResList.push_back("640x240 (Native)");
+		superResList.push_back("640x240 (1x)");
 		superResList.push_back("1280x240 (2x Super-Res)");
 		superResList.push_back("1920x240 (3x Super-Res)");
 		superResList.push_back("2560x240 (4x Super-Res)");
-		superResList.push_back("256x240 (Low-Res 256)");
-		superResList.push_back("320x240 (Low-Res 320)");
+		superResList.push_back("256x240 (Native 256)");
+		superResList.push_back("320x240 (Native 320)");
 		OpcionLista *listaSuperRes = new OpcionLista("240p CRT Resolution (Global)", superResList,
 			&refConfig->configMain[cfg::crtSuperRes].getIntRef());
 		listaSuperRes->callback = &GestorMenus::selectCrtSuperRes;
@@ -876,6 +882,13 @@ void GestorMenus::poblarMenuVideo(Menu* menuVideo, CfgLoader *refConfig){
 		menuVideo->opciones.push_back(new OpcionLista(trOrDefault("menu.video.refresh50", "50 Hz for PAL games"),
 			modos50, &refConfig->configMain[cfg::refresh50Hz].getIntRef()));
 	}
+	/* PAL 288p real y SwitchRes automatico.  Se aplican al cargar el juego. */
+	menuVideo->opciones.push_back(new OpcionBool(
+		trOrDefault("menu.video.pal288", "PAL 288p real (50 Hz)"),
+		&refConfig->configMain[cfg::dreamPal288].getBoolRef()));
+	menuVideo->opciones.push_back(new OpcionBool(
+		trOrDefault("menu.video.switchres", "Auto CRT resolution (SwitchRes)"),
+		&refConfig->configMain[cfg::dreamSwitchRes].getBoolRef()));
 	#endif
 	
 	//Relacion de aspecto
@@ -1779,6 +1792,30 @@ std::string GestorMenus::changeScrapPassword(void* inst, void *value) {
     return "";
 }
 
+std::string GestorMenus::changeScrapDevId(void* inst, void *value) {
+	AskUserData* data = new AskUserData();
+	data->valorPtr = (std::string*)value;
+	data->config = (CfgLoader*)inst;
+	data->cfgKey = cfg::scrapDevId;
+	data->isPassword = false;
+
+	SOUtils::pedirTextoAsync("Scrapper", LanguageManager::instance()->get("menu.scrap.ask.devid"),
+							 data->config->configMain[data->cfgKey].valueStr, &GestorMenus::onUserText, data);
+    return "";
+}
+
+std::string GestorMenus::changeScrapDevPass(void* inst, void *value) {
+	AskUserData* data = new AskUserData();
+	data->valorPtr = (std::string*)value;
+	data->config = (CfgLoader*)inst;
+	data->cfgKey = cfg::scrapDevPass;
+	data->isPassword = true;
+
+	SOUtils::pedirTextoAsync("Scrapper", LanguageManager::instance()->get("menu.scrap.ask.devpass"),
+							 data->config->configMain[data->cfgKey].valueStr, &GestorMenus::onUserText, data);
+    return "";
+}
+
 void GestorMenus::poblarMenuScrapper(CfgLoader *refConfig, Menu* menuScrapper){
 	Menu* menuSistems = new Menu(LanguageManager::instance()->get("menu.scrap.systems"), menuScrapper);
 	scrapSelection.resize(refConfig->emulators.size() - 1);
@@ -1846,11 +1883,31 @@ void GestorMenus::poblarMenuScrapper(CfgLoader *refConfig, Menu* menuScrapper){
 	opcionScrapPassword->setPassword(true);
 	menuScrapOptions->opciones.push_back(opcionScrapPassword);
 
+	// Credenciales de DESARROLLADOR de ScreenScraper (no son la cuenta del
+	// usuario). Sin ellas la API no responde, asi que deben poder editarse
+	// desde el menu sin tocar salvia.cfg a mano.
+	OpcionTxtAndValue *opcionScrapDevId = new OpcionTxtAndValue(LanguageManager::instance()->get("menu.scrap.devid"), cfg::scrapDevId);
+	opcionScrapDevId->callback = &GestorMenus::changeScrapDevId;
+	opcionScrapDevId->context = refConfig;
+	opcionScrapDevId->editable = true;
+	menuScrapOptions->opciones.push_back(opcionScrapDevId);
+
+	OpcionTxtAndValue *opcionScrapDevPass = new OpcionTxtAndValue(LanguageManager::instance()->get("menu.scrap.devpass"), cfg::scrapDevPass);
+	opcionScrapDevPass->callback = &GestorMenus::changeScrapDevPass;
+	opcionScrapDevPass->context = refConfig;
+	opcionScrapDevPass->editable = true;
+	opcionScrapDevPass->setPassword(true);
+	menuScrapOptions->opciones.push_back(opcionScrapDevPass);
+
 	OpcionBool *opcionScrapToBin = new OpcionBool(LanguageManager::instance()->get("menu.scrap.packed"), &refConfig->configMain[cfg::packedImages].getBoolRef());
 	menuScrapOptions->opciones.push_back(opcionScrapToBin);
 	
 
 	menuScrapper->opciones.push_back(new OpcionSubMenu(LanguageManager::instance()->get("menu.scrap.other"), menuScrapOptions));
+	menuScrapper->opciones.push_back(new OpcionExec<CONFIG_STATUS>(LanguageManager::instance()->get("menu.scrap.one"), &GestorMenus::scrapGame, &status, ico_scrapper, this));
+	menuScrapper->opciones.push_back(new OpcionExec<CONFIG_STATUS>(LanguageManager::instance()->get("menu.scrap.deleteone"), &GestorMenus::deleteScrappingGame, &status, ico_scrapper, this));
+	menuScrapper->opciones.push_back(new OpcionExec<CONFIG_STATUS>(LanguageManager::instance()->get("menu.scrap.delete"), &GestorMenus::deleteScrapping, &status, ico_scrapper, this));
+	// IMPORTANTE: "Empezar" debe ser la ultima opcion (start/stop usa back()).
 	menuScrapper->opciones.push_back(new OpcionExec<CONFIG_STATUS>(LanguageManager::instance()->get("menu.scrap.start"), &GestorMenus::startScrapping, &status, ico_resume, this));
 }
 
@@ -2146,17 +2203,24 @@ void GestorMenus::poblarPreLaunchCoreOptions(CfgLoader *refConfig) {
 		PreCoreProfile *psx = new PreCoreProfile();
 		psx->displayName = "PlayStation (PCSXR-360)";
 		psx->optFileName = "core_PCSXR-360.opt";
-		static const char* kPsxRes[]  = { "1x (Nativo 240p)", "2x (Alta Res)" };
+		static const char* kRes[]   = { "Global / SwitchRes auto", "640x240 (1x)", "1280x240 (2x)", "1920x240 (3x)", "2560x240 (4x)", "256x240 (nativo 256)", "320x240 (nativo 320)" };
+		static const char* kPsxRes[] = { "1x (nativo 240p)", "2x (alta resolucion)" };
 		static const char* kPsxPad[]  = { "Estandar / Digital (Defecto)", "DualShock (Analog + Vibracion)", "Analog Joystick" };
 		static const char* kPsxPgxp[] = { "Desactivado", "Lite (GTE Rapido)", "Completo" };
 		static const char* kOnOff[]   = { "Activado", "Desactivado" };
 		static const char* kOffOn[]   = { "Desactivado", "Activado" };
+		static const char* kTrueColor[] = { "Auto (HW = activado)", "Activado", "Desactivado" };
+		static const char* kTexFilter[] = { "Nearest (PSX)", "Bilinear" };
+		addPreOpt(psx, "dream_crt_super_res",             "Resolucion de salida (PS1)",   kRes,     7, 0);
 		addPreOpt(psx, "pcsxr360_hw_resolution_scale",    "Resolucion interna (PS1)",     kPsxRes,  2, 0);
 		addPreOpt(psx, "pcsxr360_pad_type_p1",            "Tipo de mando (P1)",           kPsxPad,  3, 0);
 		addPreOpt(psx, "pcsxr360_pgxp",                   "PGXP (geometria sin temblor)", kPsxPgxp, 3, 0);
-		addPreOpt(psx, "pcsxr360_pgxp_culling",           "PGXP Culling",                 kOnOff,   2, 0);
-		addPreOpt(psx, "pcsxr360_pgxp_texture_correction","PGXP Correccion texturas",     kOnOff,   2, 0);
+		addPreOpt(psx, "pcsxr360_pgxp_culling",           "PGXP Culling",                 kOnOff,   2, 1);
+		addPreOpt(psx, "pcsxr360_pgxp_texture_correction","PGXP Correccion texturas",     kOnOff,   2, 1);
 		addPreOpt(psx, "pcsxr360_widescreen",             "Widescreen 16:9",              kOffOn,   2, 0);
+		addPreOpt(psx, "pcsxr360_dithering",              "Dithering PSX (nativo)",       kOnOff,   2, 0);
+		addPreOpt(psx, "pcsxr360_true_color",             "Color 24-bit (no nativo)",     kTrueColor, 3, 2);
+		addPreOpt(psx, "pcsxr360_hw_texture_filter",      "Filtro de texturas",           kTexFilter, 2, 0);
 		loadPreCoreOptValues(psx);
 		preCoreProfiles.push_back(psx);
 	}
@@ -2166,16 +2230,19 @@ void GestorMenus::poblarPreLaunchCoreOptions(CfgLoader *refConfig) {
 		PreCoreProfile *n64 = new PreCoreProfile();
 		n64->displayName = "Nintendo 64 (xbox64)";
 		n64->optFileName = "core_xbox64.opt";
-		static const char* kN64Res[]  = { "1x (320x240 Nativo)", "2x (640x480)" };
+		static const char* kN64Res[]  = { "Global / SwitchRes auto", "640x240 (1x)", "1280x240 (2x)", "1920x240 (3x)", "2560x240 (4x)", "256x240 (nativo 256)", "320x240 (nativo 320)" };
 		static const char* kN64Plug[] = { "glN64", "Rice" };
 		static const char* kOffOn[]   = { "Desactivado", "Activado" };
 		static const char* kN64Pak[]  = { "Controller Pak", "Ninguno", "Rumble Pak" };
 		static const char* kN64Cpu[]  = { "Recompilador", "Interprete" };
-		addPreOpt(n64, "xbox64_internal_resolution", "Resolucion interna (N64)", kN64Res,  2, 0);
+		static const char* kFbBil[]   = { "Auto", "Activado", "Desactivado" };
+		addPreOpt(n64, "dream_crt_super_res",        "Resolucion de salida (N64)", kN64Res,  7, 2);
 		addPreOpt(n64, "xbox64_plugin",              "Plugin grafico",           kN64Plug, 2, 0);
 		addPreOpt(n64, "xbox64_framebuffer",         "Emulacion Framebuffer",    kOffOn,   2, 1);
 		addPreOpt(n64, "xbox64_pak",                 "Accesorio mando (Pak)",    kN64Pak,  3, 0);
 		addPreOpt(n64, "xbox64_cpu",                 "Nucleo CPU",               kN64Cpu,  2, 0);
+		addPreOpt(n64, "xbox64_2xsai",               "Filtro 2xSaI (suavizado)", kOffOn,   2, 0);
+		addPreOpt(n64, "xbox64_fb_bilineal",         "Filtro framebuffer",       kFbBil,   3, 0);
 		loadPreCoreOptValues(n64);
 		preCoreProfiles.push_back(n64);
 	}
@@ -2216,7 +2283,7 @@ void GestorMenus::poblarPreLaunchCoreOptions(CfgLoader *refConfig) {
 		static const char* kFs[]   = { "Desactivado", "Auto", "Manual" };
 		addPreOpt(p, "snes9x_2010_region",              "Region consola",      kReg,   3, 0);
 		addPreOpt(p, "snes9x_2010_aspect",              "Relacion de aspecto", kAsp,   5, 0);
-		addPreOpt(p, "snes9x_2010_msu1_enhanced_audio", "Audio MSU-1",         kOnOff, 2, 0);
+		addPreOpt(p, "snes9x_2010_msu1_enhanced_audio", "Audio MSU-1",         kOnOff, 2, 1);
 		addPreOpt(p, "snes9x_2010_audio_interpolation", "Interpolacion audio", kAud,   3, 0);
 		addPreOpt(p, "snes9x_2010_blargg",              "Filtro Blargg NTSC",  kNtsc,  6, 0);
 		addPreOpt(p, "snes9x_2010_frameskip",           "Frameskip",           kFs,    3, 0);
@@ -2273,13 +2340,13 @@ void GestorMenus::poblarPreLaunchCoreOptions(CfgLoader *refConfig) {
 		static const char* kOffOn[] = { "Desactivado", "Activado" };
 		static const char* kNtsc[]  = { "Desactivado", "Composite", "S-Video", "RGB SCART", "Monochrome" };
 		static const char* kPal[]   = { "CXA2025AS (US)", "CXA2025AS (JP)", "Royaltea", "Consumer", "Canonical", "Alternative" };
-		static const char* kOvs[]   = { "0", "1", "2", "3", "4", "5" };
+		static const char* kOvs[]   = { "0", "1", "2", "3", "4", "5", "6", "7", "8" };
 		addPreOpt(p, "nestopia_favored_system",     "Region sistema",       kReg,   5, 0);
 		addPreOpt(p, "nestopia_fds_auto_insert",    "FDS Auto Insert",      kOffOn, 2, 0);
 		addPreOpt(p, "nestopia_blargg_ntsc_filter", "Filtro Blargg NTSC",   kNtsc,  5, 0);
 		addPreOpt(p, "nestopia_palette",            "Paleta de color",      kPal,   6, 0);
-		addPreOpt(p, "nestopia_overscan_v_top",     "Overscan superior",    kOvs,   6, 0);
-		addPreOpt(p, "nestopia_overscan_v_bottom",  "Overscan inferior",    kOvs,   6, 0);
+		addPreOpt(p, "nestopia_overscan_v_top",     "Overscan superior",    kOvs,   9, 8);
+		addPreOpt(p, "nestopia_overscan_v_bottom",  "Overscan inferior",    kOvs,   9, 8);
 		loadPreCoreOptValues(p);
 		preCoreProfiles.push_back(p);
 	}
@@ -2335,7 +2402,7 @@ void GestorMenus::poblarPreLaunchCoreOptions(CfgLoader *refConfig) {
 		addPreOpt(p, "bluemsx_overscan",       "Recorte Overscan",  kOvs,   3, 0);
 		addPreOpt(p, "bluemsx_nospritelimits", "Sin limite sprites",kOffOn, 2, 0);
 		addPreOpt(p, "bluemsx_ym2413_enable",  "Sonido YM2413",     kOnOff, 2, 0);
-		addPreOpt(p, "bluemsx_auto_rewind_cas","Auto Rewind Cas",   kOnOff, 2, 0);
+		addPreOpt(p, "bluemsx_auto_rewind_cas","Auto Rewind Cas",   kOnOff, 2, 1);
 		loadPreCoreOptValues(p);
 		preCoreProfiles.push_back(p);
 	}
@@ -2420,12 +2487,12 @@ void GestorMenus::poblarPreLaunchCoreOptions(CfgLoader *refConfig) {
 				resE.key = "dream_crt_super_res";
 				resE.label = "240p CRT Resolution (Core)";
 				resE.values.push_back("Global (Default)");
-				resE.values.push_back("640x240 (Native)");
+				resE.values.push_back("640x240 (1x)");
 				resE.values.push_back("1280x240 (2x Super-Res)");
 				resE.values.push_back("1920x240 (3x Super-Res)");
 				resE.values.push_back("2560x240 (4x Super-Res)");
-				resE.values.push_back("256x240 (Low-Res 256)");
-				resE.values.push_back("320x240 (Low-Res 320)");
+				resE.values.push_back("256x240 (Native 256)");
+				resE.values.push_back("320x240 (Native 320)");
 				resE.selected = 0;
 				// Load persisted dream_crt_super_res from config\<optFileName> if present
 				std::vector<std::string> savedLines;
@@ -3393,7 +3460,20 @@ void GestorMenus::draw(SDL_Surface *video_page){
 			Icons::getInstance().drawIcon(video_page, &dstRect, option->icon);
 		}
 
-		Fonts::drawTextTransparent(video_page, fontMenu, line.c_str(), this->getX() + marginIco + Icons::getInstance().icon_w_add, 
+		const int valueW = (!value.empty()) ? (Fonts::getSize(fontMenu, value) + 8)
+			: (option->tipo == OPC_BOOLEANA ? face_h_big * 2 : 0);
+		const int titleX = this->getX() + marginIco + Icons::getInstance().icon_w_add;
+		const int titleAvailW = this->getW() - marginX - marginIco - Icons::getInstance().icon_w_add - valueW;
+		std::string titleLine = line;
+		while (titleLine.size() > 3 && Fonts::getSize(fontMenu, titleLine) > titleAvailW){
+			std::size_t cut = titleLine.size() - 1;
+			while (cut > 0 && ((unsigned char)titleLine[cut] & 0xC0) == 0x80) cut--;
+			titleLine.erase(cut);
+		}
+		if (titleLine.size() != std::string(line).size() && titleAvailW > 24){
+			titleLine += "...";
+		}
+		Fonts::drawTextTransparent(video_page, fontMenu, titleLine.c_str(), titleX, 
                     this->getY() + fontHeightRect, lineTextColor, lineBackground);
 
 		if (option->tipo == OPC_KEY && !((OpcionKey *)option)->description.empty()){
@@ -4123,11 +4203,13 @@ std::string GestorMenus::startScrapping(CONFIG_STATUS *st){
 		
 		InterlockedExchange(&CurlClient::g_abortScrapping, 0);
 
-		if (CfgLoader::configMain[cfg::scrapUser].valueStr.empty() || CfgLoader::configMain[cfg::scrapPass].valueStr.empty()){
-			return LanguageManager::instance()->get("msg.scrap.error.credentials.empty");
-		}
+		// ScreenScraper permite consultas anonimas cuando las credenciales de la
+		// APP (scrapDevId/scrapDevPass, o las compiladas) son validas. Solo
+		// comprobamos la cuenta personal si el usuario ha escrito una.
+		const bool hasUser = !CfgLoader::configMain[cfg::scrapUser].valueStr.empty()
+			&& !CfgLoader::configMain[cfg::scrapPass].valueStr.empty();
 
-		if (!Scrapper::userAuthenticated()){
+		if (hasUser && !Scrapper::userAuthenticated()){
 			return LanguageManager::instance()->get("msg.scrap.error.credentials.wrong");
 		}
 	} else if (origin == SC_THEGAMESDB){
@@ -4170,6 +4252,52 @@ std::string GestorMenus::stopScrapping(CONFIG_STATUS *st){
 		}
 	}
 	return std::string("");
+}
+
+/* Scrapea SOLO el juego que se esta ejecutando (menu Select+Y). */
+std::string GestorMenus::scrapGame(CONFIG_STATUS *st){
+	return scrapCurrentGameFromMenu();
+}
+
+/* Borra los datos de scrapeo de los sistemas marcados en el menu. */
+std::string GestorMenus::deleteScrapping(CONFIG_STATUS *st){
+	static uint32_t pendingAt = 0;
+
+	if (Scrapper::isScrapping())
+		return LanguageManager::instance()->get("msg.scrapinprogress");
+
+	bool someSelected = false;
+	for (std::size_t i = 0; i < scrapSelection.size() && !someSelected; i++){
+		someSelected = scrapSelection[i].selected;
+	}
+	if (!someSelected){
+		return LanguageManager::instance()->get("msg.atleast1scrap");
+	}
+
+	if (pendingAt == 0 || SDL_GetTicks() - pendingAt > 6000){
+		pendingAt = SDL_GetTicks();
+		return LanguageManager::instance()->get("msg.scrap.delete.confirm");
+	}
+	pendingAt = 0;
+
+	if (!cfgLoader) return LanguageManager::instance()->get("msg.scrap.nogame");
+
+	int total = 0;
+	for (std::size_t i = 0; i < scrapSelection.size(); i++){
+		if (!scrapSelection[i].selected) continue;
+		const int idx = scrapSelection[i].index;
+		if (idx >= 0 && (std::size_t)idx < cfgLoader->emulators.size() - 1){
+			total += Scrapper::deleteScrappedData(cfgLoader->emulators[idx].get()->config);
+		}
+	}
+
+	reloadScrapPackageFromMenu();
+	return LanguageManager::instance()->get("msg.scrap.delete.done") + " " + Constant::TipoToStr(total);
+}
+
+/* Borra los datos de scrapeo del juego que se esta ejecutando. */
+std::string GestorMenus::deleteScrappingGame(CONFIG_STATUS *st){
+	return deleteCurrentGameScrapFromMenu();
 }
 
 

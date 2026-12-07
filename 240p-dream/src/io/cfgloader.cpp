@@ -195,26 +195,27 @@ void CfgLoader::initMainConfig(){
 										"\n#1 = General MIDI"
 										"\n#2 = Roland MT-32 / LA (translates MT-32 programs to GM)";
 
-	configMain[cfg::animBG] = cfg::t_cfg_props("animBG", (int)3); /* Gota purpura */
+	configMain[cfg::animBG] = cfg::t_cfg_props("animBG", (int)6); /* PS2 verde */
 	configMain[cfg::animBG].desc = "#Set the frontend background" 
 								"\n#Moving tiles        0"
 								"\n#Images              1"
 								"\n#Plasma hlsl         2"	
 								"\n#Purple drop hlsl    3"
 								"\n#Wormholes hlsl      4"
-								"\n#none                5";
+								"\n#none                5"
+								"\n#PS2 green           6";
 
 	configMain[cfg::apikeytgdb] = cfg::t_cfg_props("apikey.tgdb", "");
 	configMain[cfg::apikeytgdb].desc = "#Api key for thegamesdb";
 
-	configMain[cfg::mainLang] = cfg::t_cfg_props("mainLang", "");
+	configMain[cfg::mainLang] = cfg::t_cfg_props("mainLang", DEFAULT_LANG);
 	configMain[cfg::mainLang].desc = "#mainLang: Menu language. Supported values: en, es, de, fr, it, pt, pl, ru, sv, tr, no, nl,"
 									 "\n#ja (Japanese), kr (Korean), tw (Traditional Chinese) and zh (Simplified Chinese)."
 									 "\n#If empty, on xbox 360 the console language is used, and English if it is not supported. On Windows, English."
 									 "\n#Chinese, Japanese and Korean texts need the fonts in assets\\fonts (NotoSansJP/KR/TC/SC-Regular.ttf),"
 									 "\n#chosen by this language (Japanese for any other language).";
 
-	configMain[cfg::scrapRegion] = cfg::t_cfg_props("scrapRegion", "eu");
+	configMain[cfg::scrapRegion] = cfg::t_cfg_props("scrapRegion", "us");
 	configMain[cfg::scrapRegion].desc = "#Region for the artwork scraper";
 
 	configMain[cfg::scrapLang] = cfg::t_cfg_props("scrapLang", DEFAULT_LANG);
@@ -242,6 +243,12 @@ void CfgLoader::initMainConfig(){
 
 	configMain[cfg::scrapPass] = cfg::t_cfg_props("scrapPass", "");
 	configMain[cfg::scrapPass].desc = "#Password for screenscraper.fr";
+
+	configMain[cfg::scrapDevId] = cfg::t_cfg_props("scrapDevId", "");
+	configMain[cfg::scrapDevId].desc = "#screenscraper.fr API DEVELOPER id. It is NOT your user account: it is requested free on the ScreenScraper forum (frub=12) when you register the app. If empty, the value compiled into the build is used.";
+
+	configMain[cfg::scrapDevPass] = cfg::t_cfg_props("scrapDevPass", "");
+	configMain[cfg::scrapDevPass].desc = "#screenscraper.fr API DEVELOPER password (companion of scrapDevId). If empty, the value compiled into the build is used.";
 
 	configMain[cfg::showEmptyEmulators] = cfg::t_cfg_props("showEmptyEmulators", true);
 	configMain[cfg::showEmptyEmulators].desc = "#Set to 'no' to hide emulators without games";
@@ -277,6 +284,16 @@ void CfgLoader::initMainConfig(){
 
 	configMain[cfg::crtSuperRes] = cfg::t_cfg_props("crtSuperRes", (int)3);
 	configMain[cfg::crtSuperRes].desc = "#240p Dream CRT Horizontal Resolution (0=640x240, 1=1280x240, 2=1920x240, 3=2560x240, 4=256x240, 5=320x240)";
+
+	configMain[cfg::dreamPal288] = cfg::t_cfg_props("dreamPal288", (bool)true);
+	configMain[cfg::dreamPal288].desc = "#Xbox 360 only. On PAL games (49-51 fps) output a true 288p raster at 50 Hz"
+										"\n#(312 total lines, game 1:1 centred with black borders) instead of 240p at 60 Hz."
+										"\n#Set to false to keep the old 240p@60 behaviour for PAL games.";
+
+	configMain[cfg::dreamSwitchRes] = cfg::t_cfg_props("dreamSwitchRes", (bool)true);
+	configMain[cfg::dreamSwitchRes].desc = "#Xbox 360 only. Automatic SwitchRes-style horizontal resolution:"
+										"\n#pick native 1:1 width (256/320) for low-res cores and the closest super-res"
+										"\n#(640/1280/1920/2560) for wider cores, per game. Per-core overrides still win.";
 
 	configMain[cfg::rumbleN64] = cfg::t_cfg_props("rumbleN64", (bool)true);
 	configMain[cfg::rumbleN64].desc = "#Enable Rumble Pak vibration for Nintendo 64";
@@ -513,6 +530,24 @@ void CfgLoader::checkSystemLang(){
 	xmlLang = fileio.cargarFichero(Constant::getAppDir() + "\\assets\\i18n\\languesListe.xml");
 	parsearIdiomas(xmlLang.c_str(), mainLang, idioma);
 	xmlLang.clear();
+
+	// Deja los indices del menu alineados con lo guardado en salvia.cfg.
+	// Asi el scrapeo por juego usa la region/idioma configurados aunque el
+	// usuario no haya abierto antes "Otras configuraciones".
+	idxRegion = 0;
+	for (std::size_t i = 0; i < region.size(); i++){
+		if (region[i].shortName == configMain[cfg::scrapRegion].valueStr){
+			idxRegion = (int)i;
+			break;
+		}
+	}
+	idxIdioma = 0;
+	for (std::size_t i = 0; i < idioma.size(); i++){
+		if (idioma[i].shortName == configMain[cfg::scrapLang].valueStr){
+			idxIdioma = (int)i;
+			break;
+		}
+	}
 }
 
 /**
@@ -822,8 +857,10 @@ std::string CfgLoader::saveMainParams(){
 	std::string line;
 
 	//actualizamos algunos parametros que dependen de un indice externo
-	configMain[cfg::scrapRegion].setPropValue(region[idxRegion].shortName);
-	configMain[cfg::scrapLang].setPropValue(idioma[idxIdioma].shortName);
+	if (!region.empty() && idxRegion >= 0 && idxRegion < (int)region.size())
+		configMain[cfg::scrapRegion].setPropValue(region[idxRegion].shortName);
+	if (!idioma.empty() && idxIdioma >= 0 && idxIdioma < (int)idioma.size())
+		configMain[cfg::scrapLang].setPropValue(idioma[idxIdioma].shortName);
 	/* El menu mueve el INDICE vivo (valueInt); lo que se persiste es el nombre
 	 * del preset, porque la lista de assets\shaders es dinamica. */
 	configMain[cfg::shaderMode].setPropValue(

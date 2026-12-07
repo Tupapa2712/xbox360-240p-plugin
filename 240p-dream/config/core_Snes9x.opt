@@ -1,0 +1,8 @@
+# 240p Dream - defaults SNES nativos (sin filtros modernos)
+snes9x_region=0
+snes9x_aspect=0
+snes9x_overscan=0
+snes9x_mode7_hires=0
+snes9x_hires_blend=0
+snes9x_blargg=0
+snes9x_audio_interpolation=0

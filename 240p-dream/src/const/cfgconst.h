@@ -20,6 +20,8 @@ namespace cfg {
 			refresh50Hz, smoothFonts,
 			crtSuperRes, rumbleN64, rumblePS1,
 			lastOptSel,
+			dreamPal288, dreamSwitchRes,
+			scrapDevId, scrapDevPass,
 			MAIN_CFG_MAX} MAIN_CFG_PROPS_KEYS;
 
 	typedef enum{generalConfig = 0, name,

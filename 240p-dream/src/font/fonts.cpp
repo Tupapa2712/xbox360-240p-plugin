@@ -1,8 +1,8 @@
-#pragma once
+﻿#pragma once
 
 #include "fonts.h"
 #include "utf8util.h"
-#include <font/Arimo_Regular.ttf.h>
+#include <font/Inter_SemiBold.ttf.h>
 #include <utils/logger.h>
 #include <io/cfgloader.h>
 #include <stdio.h>
@@ -103,7 +103,7 @@ static bool loadFileToMemory(const std::string& path, std::vector<char>& out){
 
 /**
  * Abre la fuente de reserva. Si se ha cargado en memoria (menu en chino,
- * japones o coreano) todas las fuentes comparten ese buffer, como Arimo; si
+ * japones o coreano) todas las fuentes comparten ese buffer, como Inter; si
  * no, FreeType lee del disco solo los glifos que necesita.
  */
 TTF_Font* Fonts::openFallbackFont(int ptsize){
@@ -118,7 +118,8 @@ TTF_Font* Fonts::openFallbackFont(int ptsize){
 	TTF_Font* font = TTF_OpenFontRW(rw, 1, ptsize);
 	if (!font) {
 		LOG_ERROR("Error al cargar la fuente de reserva %s: %s\n", s_fallbackPath.c_str(), TTF_GetError());
-	}
+	} else {
+		}
 	return font;
 }
 
@@ -127,6 +128,9 @@ TTF_Font* Fonts::openFallbackFont(int ptsize){
     */
 void Fonts::initFonts(int fontSize, const std::string& fallbackPath, bool fallbackInMemory){
 	s_fontSize = fontSize;   // necesario para reabrir copias independientes
+	/* La fuente pequenya era fontSize-9; con menus de 240p (12 px) eso daba
+	 * 3 px, ilegible. Ponemos un suelo de 9 px. */
+	const int smallSize = (fontSize - 9 < 9) ? 9 : (fontSize - 9);
 	s_fallbackPath = fallbackPath;
 	vFonts[FONTBIG] = NULL;
 	vFonts[FONTSMALL] = NULL;
@@ -134,7 +138,7 @@ void Fonts::initFonts(int fontSize, const std::string& fallbackPath, bool fallba
 	vFallbackFonts[FONTSMALL] = NULL;
 	fallbackOf.clear();
 
-	fileio.loadFromMem(Arimo_Regular_ttf, Arimo_Regular_ttf_size);
+	fileio.loadFromMem(Inter_SemiBold_ttf, Inter_SemiBold_ttf_size);
 	SDL_RWops *RWOps = SDL_RWFromMem(fileio.getFile(), (int)fileio.getFileSize());
 	if (RWOps != NULL){
 		vFonts[FONTBIG] = TTF_OpenFontRW(RWOps, 1, fontSize);
@@ -145,13 +149,13 @@ void Fonts::initFonts(int fontSize, const std::string& fallbackPath, bool fallba
 
 	SDL_RWops *RWOps2 = SDL_RWFromMem(fileio.getFile(), (int)fileio.getFileSize());
 	if (RWOps2 != NULL){
-		vFonts[FONTSMALL] = TTF_OpenFontRW(RWOps2, 1, fontSize - 9);
+		vFonts[FONTSMALL] = TTF_OpenFontRW(RWOps2, 1, smallSize);
 		if (vFonts[FONTSMALL] == NULL) {
 			LOG_ERROR("Error al cargar fuente pequenya: %s\n", TTF_GetError());
 		}
 	}
 
-	// Fuentes de reserva para los caracteres que Arimo no tiene (chino,
+	// Fuentes de reserva para los caracteres que Inter no tiene (chino,
 	// japones, coreano). Si el fichero no esta, se sigue sin ellas.
 	if (!s_fallbackPath.empty()){
 		// Con el menu en chino, japones o coreano se usa constantemente: se
@@ -165,7 +169,7 @@ void Fonts::initFonts(int fontSize, const std::string& fallbackPath, bool fallba
 			}
 		}
 		vFallbackFonts[FONTBIG] = openFallbackFont(fontSize);
-		vFallbackFonts[FONTSMALL] = openFallbackFont(fontSize - 9);
+		vFallbackFonts[FONTSMALL] = openFallbackFont(smallSize);
 		if (vFonts[FONTBIG] && vFallbackFonts[FONTBIG])
 			fallbackOf[vFonts[FONTBIG]] = vFallbackFonts[FONTBIG];
 		if (vFonts[FONTSMALL] && vFallbackFonts[FONTSMALL])
@@ -204,7 +208,7 @@ static bool splitRuns(TTF_Font* font, TTF_Font* fallback, const std::string& tex
 	if (fallback == NULL)
 		return false;
 
-	// Camino rapido: ASCII puro, Arimo lo tiene todo
+	// Camino rapido: ASCII puro, Inter lo tiene todo
 	bool ascii = true;
 	for (std::size_t i = 0; i < text.size(); i++){
 		if ((unsigned char)text[i] >= 0x80) { ascii = false; break; }
@@ -416,7 +420,7 @@ TTF_Font* Fonts::createIndependentFont(int fontId){
 	if (s_fontSize <= 0 || fileio.getFile() == NULL)
 		return NULL;
 
-	const int sz = (fontId == FONTBIG) ? s_fontSize : (s_fontSize - 9);
+	const int sz = (fontId == FONTBIG) ? s_fontSize : ((s_fontSize - 9 < 9) ? 9 : (s_fontSize - 9));
 	SDL_RWops* rw = SDL_RWFromMem(fileio.getFile(), (int)fileio.getFileSize());
 	if (!rw) return NULL;
 	// 2do arg = 1 -> TTF cierra el RWops al cerrar la fuente

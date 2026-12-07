@@ -1,0 +1,7 @@
+# 240p Dream - defaults MSX nativos
+bluemsx_msxtype=0
+bluemsx_vdp_synctype=0
+bluemsx_overscan=0
+bluemsx_nospritelimits=0
+bluemsx_ym2413_enable=0
+bluemsx_auto_rewind_cas=1
