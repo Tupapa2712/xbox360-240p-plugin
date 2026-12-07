@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="240p-dream/Media/banner.png" alt="240p Dream by tupapa2712" width="760" />
+  <img src="240p-dream/Media/banner.png?v=3" alt="240p Dream by tupapa2712" width="760" />
 </p>
 
 <h1 align="center">Xbox 360 Native 240p — <code>t240.xex</code> v3.0 &amp; 240p Dream v3.0</h1>
