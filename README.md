@@ -32,6 +32,7 @@
 - **Search and choose:** results show **cover thumbnails**, name, region and system. Select one and it scrapes that exact game. **B** cancels or goes back.
 - **Instant refresh:** cover, title screen and synopsis update right after scraping or deleting data.
 - **English and US region by default.** Change them in **Options → Scrapper → Other configurations**.
+- **Language selector:** English is the default; you can change the menu language in **Options**.
 - **Native-fidelity defaults** for PS1, N64, SNES, Genesis, NES, GB/GBA, Atari and MSX. Every option stays editable in **Core Options**.
 - **Updating is easy:** just download the new version and overwrite the old folder.
 

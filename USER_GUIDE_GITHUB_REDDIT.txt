@@ -1,0 +1,100 @@
+================================================================================
+ 240p DREAM v3.0 - USER GUIDE
+ 240p native on Xbox 360 + t240.xex v3.0
+================================================================================
+
+WHAT IS THIS?
+-------------
+240p Dream lets you play retro emulators on an Xbox 360 connected to a CRT TV
+with real 240p output: no flicker, real scanlines and sharp pixels.
+
+It also includes t240.xex, a plugin that enables 240p in native Xbox 360 and
+XBLA games.
+
+REQUIREMENTS
+------------
+- Xbox 360 with RGH or BadUpdate (kernel 17559).
+- CRT TV connected with S-Video, Component, SCART or AV.
+- Console set to 480i.
+- DashLaunch and Aurora.
+
+INSTALL FROM SCRATCH
+--------------------
+1. Copy t240.xex to Hdd:\AuroraLaunch\Plugins\.
+2. Add it to a free plugin slot in launch.ini, for example:
+      plugin3 = Hdd:\AuroraLaunch\Plugins\t240.xex
+3. Reboot the console.
+4. Extract 240p Dream to Hdd:\Emulators\240p Dream\.
+5. Put your games in roms\<system>\ and your BIOS files in system\.
+6. Open 240p Dream from Aurora.
+
+UPDATE
+------
+1. Download the new version.
+2. Overwrite your 240p Dream folder with the new one.
+3. Replace t240.xex in the folder used by launch.ini.
+4. Reboot the console.
+
+You keep your ROMs, BIOS, saves and settings.
+
+CONTROLS
+--------
+- X or START on a game: open game actions.
+- Select + Y in-game: open or close the menu.
+- LB + RB + LT + RT: exit to the 480i menu.
+- LT + RT + L3 + R3 in native/XBLA games: toggle 2560x240 and 480i.
+
+VIDEO AND PAL
+-------------
+- NTSC games use 240p.
+- PAL games can use real 288p at 50 Hz.
+- Horizontal resolution is chosen automatically per game.
+- You can change the resolution in Video Settings and Core Options.
+
+GAME ACTIONS AND SCRAPING
+-------------------------
+Press X or START on a game to:
+- Scrape this game.
+- Change the search name.
+- Delete scraped data.
+- Delete the ROM.
+
+The scraper can search by name and show results with covers. Select one result
+and the game is scraped with that exact match. Covers and text refresh
+immediately.
+
+The menu language is English by default. You can change it in Options.
+
+NATIVE XBOX 360 AND XBLA
+------------------------
+1. Start the game from Aurora in 480i.
+2. Press LT + RT + L3 + R3 to switch to 2560x240.
+3. If a loading screen or menu gets stuck in 240p, switch back to 480i,
+   continue, and switch to 240p again when gameplay resumes.
+
+IMPORTANT: STEALTH
+------------------
+240p Dream is NOT compatible with stealth servers for now.
+Disable your stealth plugin in launch.ini before opening it or the console
+will shut down.
+
+t240.xex v3.0 still works with stealth for native Xbox 360 and XBLA games.
+
+TROUBLESHOOTING
+---------------
+If 240p does not activate:
+- Use an analog SD cable, not HDMI.
+- Set the cable switch to TV.
+- Set the console to 480i.
+- Check Options -> Video shows: Plugin t240.xex: Active.
+- On a PAL TV, if 288p is not accepted, the plugin falls back to 240p@50 and
+  then 240p@60.
+
+CREDITS
+-------
+- t240.xex: open-source Xbox 360 240p plugin by tupapa2712.
+- 240p Dream: CRT-focused fork of Salvia 360 by danibiker (GNU AGPL v3.0).
+
+Made with the assistance of DeepSeek.
+No ROMs and no BIOS.
+================================================================================
