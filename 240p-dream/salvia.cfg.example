@@ -1,10 +1,8 @@
 # =============================================================================
 # salvia.cfg - PUBLIC TEMPLATE (240p Dream 3.0)
-# Cleaned for GitHub: NO credentials and NO personal paths.
+# Public template: no personal paths.
 #
 # Copy this file as salvia.cfg on your console and fill it in locally:
-#   scrapUser / scrapPass      -> your screenscraper.fr account
-#   scrapDevId / scrapDevPass  -> free ScreenScraper app (developer) credentials
 #   raUser / raPass            -> your retroachievements.org account
 #   apikey.tgdb                -> your thegamesdb key (optional)
 #   roms_path / libretrosystem / libretro_save / libretro_state -> your paths
@@ -123,13 +121,8 @@ scrapRegion=us
 #Language for the artwork scraper
 scrapLang=en
 #scrapOrigin: Sets the scraper source
-#screenscraper.fr 	0
 #thegamesdb			1
 scrapOrigin=0
-#Username for screenscraper.fr
-scrapUser=
-#Password for screenscraper.fr
-scrapPass=
 #Api key for thegamesdb
 apikey.tgdb=
 #retroachievements username

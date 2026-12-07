@@ -1,5 +1,5 @@
 ===============================================================================
-     GUÍA DE USUARIO — 240p Nativo en Xbox 360 (t240.xex v2.40 + 240p Dream)
+     GUÍA DE USUARIO — 240p Nativo en Xbox 360 (t240.xex v3.0 + 240p Dream)
 ===============================================================================
   Autor: tupapa2712
   "Por más que otros se basen en la lógica, los datos, la verdad y el
@@ -10,7 +10,7 @@
 (15.734 kHz, sin parpadeo entrelazado y con scanlines negras auténticas) desde
 una Xbox 360 RGH/JTAG conectada a un televisor CRT analógico, combinando:
 
-  1) `t240.xex` (v2.40): Plugin de DashLaunch que parchea kernel 17559, HANA y
+  1) `t240.xex` (v3.0): Plugin de DashLaunch que parchea kernel 17559, HANA y
      Xenos D1SCL para emitir 240p y 288p reales sin rebote vertical y con
      nitidez Nearest-Neighbor, incluyendo PAL a 288p real @ 50 Hz.
   2) `240p Dream`: Fork de Salvia 360 adaptado para renderizar en 240p nativo
@@ -28,7 +28,7 @@ una Xbox 360 RGH/JTAG conectada a un televisor CRT analógico, combinando:
   NAND de forma permanente (todo se ejecuta en RAM desde `launch.ini`).
 
 -------------------------------------------------------------------------------
-2. INSTALACIÓN DE t240.xex (v2.40)
+2. INSTALACIÓN DE t240.xex (v3.0)
 -------------------------------------------------------------------------------
 1. Copia `prebuilt\t240.xex` a tu disco duro de Xbox 360, por ejemplo:
    `Hdd:\AuroraLaunch\Plugins\t240.xex`
@@ -99,29 +99,12 @@ Aviso: 288p @ 50 Hz es un modo fuera de norma. Si tu CRT muestra inestabilidad
 o rodillo vertical, pon `dreamPal288=no` para usar 240p@50.
 
 -------------------------------------------------------------------------------
-6. SCRAPER (SCREENSCRAPER)
+6. SCRAPEO
 -------------------------------------------------------------------------------
-RetroAchievements funciona solo con tu cuenta. ScreenScraper necesita DOS cosas:
+En Options -> Scrapper puedes scrapear un juego, buscar con portadas, cambiar
+el nombre de busqueda, la region, el idioma y el tipo de scrapeo. El idioma por
+defecto es ingles y la region por defecto es US.
 
-1. Tu cuenta: `scrapUser` y `scrapPass`.
-2. Las credenciales de DESARROLLADOR de la aplicación: `scrapDevId` y
-   `scrapDevPass`. NO son tu cuenta: identifican a la app y se piden gratis en
-   el foro de ScreenScraper (apartado de desarrolladores, `frub=12`).
-
-En `salvia.cfg`:
-
-```ini
-scrapUser=TU_USUARIO
-scrapPass=TU_CONTRASENA
-scrapDevId=TU_DEV_ID
-scrapDevPass=TU_DEV_PASSWORD
-```
-
-Si el scraper falla con tu cuenta correcta, casi siempre es porque faltan
-`scrapDevId` / `scrapDevPass`. No publiques estas credenciales.
-
-
--------------------------------------------------------------------------------
 5. USO EN JUEGOS NATIVOS DE XBOX 360 Y XBLA
 -------------------------------------------------------------------------------
 También puedes activar 240p real en juegos arcade/2D nativos de Xbox 360 y XBLA:

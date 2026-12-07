@@ -81,7 +81,7 @@ typedef VOID  (*FN_MMIO_WR)(DWORD val, DWORD addr);
 
 #define DREAM_BEACON_MAGIC   0x53323430u /* 'S240' */
 #define DREAM_BEACON_VERSION 3u
-#define PLUGIN_VERSION_HEX   0x00021800u /* v2.40 */
+#define PLUGIN_VERSION_HEX   0x00030000u /* v3.0 */
 
 #define DREAM_CMD_AUTO     0u
 #define DREAM_CMD_240P     1u
