@@ -1,11 +1,15 @@
 /*
- * 240p Dream & t240.xex (v2.23)
+ * 240p Dream & t240.xex (v3.1)
  * Desarrollado por: tupapa2712
- * "Por más que otros se basen en la lógica, los datos, la verdad y el conocimiento, yo sigo creyendo en mi mismo"
+ * "Por mÃƒÂ¡s que otros se basen en la lÃƒÂ³gica, los datos, la verdad y el conocimiento, yo sigo creyendo en mi mismo"
  */
 
 #include <xtl.h>
 #include <ppcintrinsics.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "sr_timing.h"
 
 typedef long NTSTATUS;
 
@@ -80,14 +84,16 @@ typedef VOID  (*FN_MMIO_WR)(DWORD val, DWORD addr);
 #define GadgetWr    ((FN_MMIO_WR)0x8010B270)
 
 #define DREAM_BEACON_MAGIC   0x53323430u /* 'S240' */
-#define DREAM_BEACON_VERSION 3u
-#define PLUGIN_VERSION_HEX   0x00030000u /* v3.0 */
+#define DREAM_BEACON_VERSION 6u   /* v4 adds wide/geometry/modeline fields */
+#define PLUGIN_VERSION_HEX   0x00030100u /* v3.1 */
 
 #define DREAM_CMD_AUTO     0u
 #define DREAM_CMD_240P     1u
 #define DREAM_CMD_480I     2u
 #define DREAM_CMD_POWEROFF 3u
 #define DREAM_CMD_288P     4u  /* PAL-50: raster progresivo 288p o 240p (312 lineas/campo) */
+#define DREAM_CMD_DIAG     5u  /* v3.1: escribir un volcado CRTC de solo lectura */
+#define DREAM_CMD_WIDE     6u  /* v3.1: raster ancho real (width en el beacon) */
 
 #define VIDEO_MODE_480I     0
 #define VIDEO_MODE_240P     1
@@ -240,6 +246,37 @@ static void write_480i_v_deflicker_coefs(DWORD v_taps) {
 
 /* v2.23: set every tick by WorkerThread -> 1 while a live 'S240' 240p Dream beacon exists. */
 static int g_in_dream = 0;
+
+/* v3.1: espera de arranque por proceso de core.  Cambiar a 240p mientras el
+ * core crea su device D3D hacia que el primer lanzamiento fallara (y que
+ * xbox64 se quedara en negro).  Se mantiene 480i unos ticks y luego se
+ * aplica el raster. */
+static PVOID g_last_beacon = NULL;
+static int   g_core_boot_wait = 0;
+
+/* v3.1: consola arrancada en 480p (monitor progresivo). No se toca el modo. */
+static int g_native_480p = 0;
+
+/* v3.1: lectura de los registros ANA (PLL de video) por el canal SMC.
+ * Mismo protocolo que libxenon: mensaje 0x11 / 0x10, subcomando 5. */
+static int smc_ana_read(int addr, DWORD *val)
+{
+    unsigned char in[16];
+    unsigned char out[16];
+    int i;
+    for (i = 0; i < 16; i++) { in[i] = 0; out[i] = 0; }
+    in[0] = 0x11;
+    in[1] = 0x10;
+    in[2] = 5;
+    in[3] = 0x80 | 0x70;
+    in[5] = 0xF0;
+    in[6] = (unsigned char)addr;
+    HalSendSMCMessage(in, out);
+    if (out[1] != 0) return -1;
+    *val = (DWORD)out[4] | ((DWORD)out[5] << 8) |
+           ((DWORD)out[6] << 16) | ((DWORD)out[7] << 24);
+    return 0;
+}
 
 #define V_INC_240P_MAX 0x00900000u /* 0x65C4 <= this -> native 240p source (1.0 = 0x00800000) */
 
@@ -466,6 +503,611 @@ static void disable_240p(void) {
     g_active_mode = VIDEO_MODE_480I;
 }
 
+/* ==== v3.1: 1280x240 / 1920x240 / 2560x240 real raster ====================
+ *
+ * Phase 2/3 of the 240p Sync plan.  These modes keep the 15.7 kHz line rate
+ * and only widen the active part of the line, which is what a 15 kHz CRT
+ * needs.  Two pieces have to change together:
+ *
+ *   1. HANA pixel PLL (ANA registers 0xD0..0xD3).  The values below are the
+ *      known-good per-mode ANA dumps from libxenon's hardware captures:
+ *        27.00 MHz -> 480p profile
+ *        74.25 MHz -> 720p profile
+ *      (54 MHz has no captured profile yet, so 1920/2560 use 74.25 MHz.)
+ *   2. Xenos CRTC horizontal registers 0x6000/0x6004/0x6008.
+ *
+ * The vertical 240p conversion is the same proven trick used by v3.0
+ * (0x6010 = 524, 0x6030 = 1, 0x6528 = 0).  Every experiment auto-reverts
+ * after 10 seconds unless the user confirms with A, so a mode the TV does
+ * not accept cannot leave the console in a black screen.
+ * ======================================================================== */
+
+typedef struct _WIDE_MODE {
+    int    width;
+    int    height;         /* active lines: 240 (NTSC) or 288 (PAL) */
+    int    clock_mhz;      /* 27 = 27.00 MHz, 74 = 74.25 MHz */
+    int    htotal;
+    int    hsync_start;
+    int    hsync_end;
+    int    hblank_start;
+    int    hblank_end;
+    DWORD  vtotal_reg;     /* 0x6010: total lines - 1 */
+    DWORD  vblank_reg;     /* 0x6014 */
+    DWORD  vsync_reg;      /* 0x6018 */
+} WIDE_MODE;
+
+static const WIDE_MODE g_wide_modes[] = {
+    /* 1280x240: PLL VGA real (25.175 MHz) / 1600 = 15.734 kHz, 80% activo. */
+    { 1280, 240, 25, 1600, 0, 0, 0, 0, 0x20Bu, 0x00260206u, 0x00060000u },
+    /* 2560x240: 74.25 MHz / 4720 = 15.731 kHz, 54% activo. */
+    { 2560, 240, 74, 4720, 0, 0, 0, 0, 0x20Bu, 0x00260206u, 0x00060000u },
+    /* 1920 se sirve con el raster de 2560. */
+    { 1920, 240, 74, 4720, 0, 0, 0, 0, 0x20Bu, 0x00260206u, 0x00060000u },
+    /* ---- PAL 288p (312 lineas, 50 Hz) ---- */
+    { 1280, 288, 25, 1612, 0, 0, 0, 0, 0x26Fu, 0x002C026Cu, 0x00060000u },
+    { 2560, 288, 74, 4752, 0, 0, 0, 0, 0x26Fu, 0x002C026Cu, 0x00060000u },
+    { 1920, 288, 74, 4752, 0, 0, 0, 0, 0x26Fu, 0x002C026Cu, 0x00060000u },
+};
+
+/* 54 MHz variants: same geometry as the engine proposes, used only with the
+ * experimental PLL candidates (see g_pll_profiles sel 1/2). */
+static const WIDE_MODE g_wide54_modes[] = {
+    { 2560, 240, 54, 3432, 2640, 2900, 2560, 3432, 0x20Bu, 0x00260206u, 0x00060000u },
+    { 2560, 288, 54, 3456, 2670, 3016, 2560, 3456, 0x26Fu, 0x002C026Cu, 0x00060000u },
+};
+
+typedef struct _PLL_PROFILE {
+    int   clock_mhz;
+    int   sel;          /* 0 = auto/known, 1/2 = 54 MHz candidates */
+    DWORD c0, c1;       /* ANA 0x0C / 0x0D: banco del PLL */
+    DWORD d0, d1, d2, d3;
+} PLL_PROFILE;
+
+/* Captured ANA PLL register values (libxenon per-mode hardware dumps).
+ * The two 54 MHz entries are HYPOTHESES: 54 MHz is not an official Xbox 360
+ * mode, so no dump exists.  They are only used by the experimental test and
+ * always auto-revert after 10 s unless the user confirms with A. */
+static const PLL_PROFILE g_pll_profiles[] = {
+    /* 0x0C/0x0D seleccionan el banco del PLL; despues se escriben D0..D3.
+     * El valor 0x860000D0 de 0x0C es el que usa ESTA consola en 480p (volcado
+     * real); D0..D3 son los de la familia Corona, que coincide en 0x0D-0x0F. */
+    { 13, 0, 0xD8000000u, 0x00000001u, 0x44ECF050u, 0x006E0654u, 0x02D98327u, 0x1B02659Du },
+    { 25, 0, 0x860000D0u, 0x00000009u, 0x44904830u, 0x008F0510u, 0x02D90E38u, 0x1B02659Du },
+    { 27, 0, 0x860000D0u, 0x00000009u, 0x44904830u, 0x008F0510u, 0x02D90E38u, 0x1B02659Du },
+    { 74, 0, 0x8E0000D0u, 0x00000009u, 0x44BC2040u, 0x00B60870u, 0x02D91462u, 0x1B02659Du },
+    { 54, 1, 0x860000D0u, 0x00000009u, 0x44904830u, 0x008F0510u, 0x02D90E38u, 0x1B02659Du },
+    { 54, 2, 0x8E0000D0u, 0x00000009u, 0x44BC2040u, 0x00B60870u, 0x02D91462u, 0x1B02659Du },
+};
+
+static int   g_wide_active      = 0;
+static int   g_wide_width       = 0;
+static int   g_wide_test        = 0;   /* 1 = waiting for A confirmation */
+static int   g_wide_test_ticks  = 0;
+static DWORD g_wide_saved_6000  = 0;
+static DWORD g_wide_saved_6004  = 0;
+static DWORD g_wide_saved_6008  = 0;
+static DWORD g_wide_saved_600C  = 0;
+static DWORD g_wide_saved_pll[4] = { 0, 0, 0, 0 };
+
+static int wide_norm_w(int width) {
+    return (width == 1920) ? 2560 : width;
+}
+
+static const WIDE_MODE *wide_find(int width, int height) {
+    int i;
+    /* 1920x240 at 74.25 MHz only has a 40.7% active window (the worst of all
+     * wide modes).  2560 uses the same clock with a much better 54.2%, so a
+     * 1920 request is served with the 2560 raster.  The core texture is still
+     * 1920 wide; only the scanout timing changes. */
+    if (width == 1920) width = 2560;
+    for (i = 0; i < (int)(sizeof(g_wide_modes) / sizeof(g_wide_modes[0])); i++) {
+        if (g_wide_modes[i].width == width && g_wide_modes[i].height == height) {
+            return &g_wide_modes[i];
+        }
+    }
+    return NULL;
+}
+
+static const PLL_PROFILE *pll_find_sel(int clock_mhz, int sel) {
+    int i;
+    for (i = 0; i < (int)(sizeof(g_pll_profiles) / sizeof(g_pll_profiles[0])); i++) {
+        if (g_pll_profiles[i].clock_mhz == clock_mhz &&
+            g_pll_profiles[i].sel == sel) {
+            return &g_pll_profiles[i];
+        }
+    }
+    return NULL;
+}
+
+static const PLL_PROFILE *pll_find(int clock_mhz) {
+    return pll_find_sel(clock_mhz, 0);
+}
+
+/* ANA-only write: no CGpuWrite mirror, the PLL lives in HANA only. */
+static void ana_write_only(DWORD reg, DWORD val) {
+    LARGE_INTEGER_K delay2ms;
+    delay2ms.QuadPart = -20000LL;
+    VdWriteAna(reg, val);
+    KeDelayExecutionThread(0, FALSE, &delay2ms);
+}
+
+static void wide_pll_apply(const PLL_PROFILE *p);
+static void pll_program(DWORD c0, DWORD c1, DWORD d0, DWORD d1, DWORD d2, DWORD d3);
+
+static DWORD g_pll_orig[6] = { 0, 0, 0, 0, 0, 0 };
+static int   g_pll_orig_valid = 0;
+
+/* Guardamos el PLL real de la consola leyendolo por SMC antes de tocarlo.
+ * Restaurarlo es obligatorio: si nos quedamos con el PLL de 1:1, al salir del
+ * juego el CRTC vuelve a 480i pero el reloj de pixeles sigue siendo el ancho
+ * y el TV pierde la sincronia (imagen distorsionada permanente). */
+static int g_pll_changed = 0;
+
+/* v3.1 final: SIN acceso SMC en caliente.  Leer el PLL por SMC desde el hilo
+ * del plugin bloqueaba la consola al cambiar de resolucion en el OSD.  Como
+ * el 1:1 ancho ya no existe, el PLL solo se toca en modos SD y alli no hace
+ * falta leerlo: no se cambia el reloj. */
+static void wide_pll_save(void) {
+    g_pll_orig_valid = 0;
+}
+
+static void wide_pll_restore(void) {
+    if (!g_pll_changed) return;
+    g_pll_changed = 0;
+    if (g_pll_orig_valid) {
+        /* Con la MISMA secuencia de reset: si solo se devuelven los valores,
+         * el PLL sigue emitiendo el reloj ancho y el menu queda distorsionado
+         * hasta reiniciar. */
+        pll_program(g_pll_orig[0], g_pll_orig[1],
+                    g_pll_orig[2], g_pll_orig[3], g_pll_orig[4], g_pll_orig[5]);
+        return;
+    }
+    wide_pll_apply(pll_find(13));
+}
+
+/* ==== diagnostico ANA (PLL) =============================================
+ * Guardamos el PLL real en SD (al arrancar) y el leido de vuelta despues de
+ * programar un modo ancho.  El launcher lo escribe en t240_diag.txt, asi
+ * sabemos si las escrituras ANA se aceptan y si el reloj cambia de verdad. */
+static const DWORD g_ana_regs[6] = { 0x0Cu, 0x0Du, 0xD0u, 0xD1u, 0xD2u, 0xD3u };
+static DWORD g_ana_sd[6]   = { 0, 0, 0, 0, 0, 0 };
+static DWORD g_ana_wide[6] = { 0, 0, 0, 0, 0, 0 };
+static int   g_ana_sd_valid = 0;
+static int   g_ana_wide_valid = 0;
+
+static void ana_dump6(DWORD *out) {
+    int i;
+    for (i = 0; i < 6; i++) {
+        DWORD v = 0;
+        if (smc_ana_read((int)g_ana_regs[i], &v) != 0) v = 0xDEADBEEFu;
+        out[i] = v;
+    }
+}
+static void ana_wait_ms(int ms) {
+    LARGE_INTEGER_K d;
+    d.QuadPart = -(LONGLONG)ms * 10000LL;
+    KeDelayExecutionThread(0, FALSE, &d);
+}
+
+/* Secuencia REAL de arranque del PLL de HANA (la que usa libxenon para los
+ * modos progresivos).  Sin el pulso de reset en 0xCD/0xCF el chip acepta los
+ * divisores pero NO los aplica.  Se usa tanto para entrar como para volver. */
+static void pll_program(DWORD c0, DWORD c1, DWORD d0, DWORD d1, DWORD d2, DWORD d3) {
+    DWORD rd = 0, rd2 = 0, r30;
+    (void)smc_ana_read(0xCD, &rd);
+    ana_write_only(0xCDu, 0x62u);
+    ana_write_only(0xD0u, d0 & ~0x04000000u);
+    ana_write_only(0xD1u, d1);
+    if (smc_ana_read(0xD2, &rd2) == 0)
+        ana_write_only(0xD2u, (rd2 & 0xFFFF0000u) | (d2 & 0x0000FFFFu));
+    else
+        ana_write_only(0xD2u, d2);
+    ana_write_only(0xCFu, 0x0854ACC0u);
+    ana_wait_ms(1);
+    if (smc_ana_read(0xCD, &rd) == 0) ana_write_only(0xCDu, rd | 0x10u);
+    ana_wait_ms(1);
+    if (smc_ana_read(0xCD, &rd) == 0) ana_write_only(0xCDu, rd & ~0x40u);
+    ana_wait_ms(1);
+    ana_write_only(0xD3u, 0x1B0A659Du);
+    ana_wait_ms(1);
+    ana_write_only(0xD3u, d3);
+    if (smc_ana_read(0xCF, &rd) == 0) {
+        r30 = rd | 0x40000000u;
+        ana_write_only(0xCFu, r30);
+        ana_wait_ms(1);
+        ana_write_only(0xCFu, r30 & ~0x40000000u);
+        ana_write_only(0xCFu, r30 & ~0x08000000u);
+    }
+    if (d0 & 0x04000000u) {
+        if (smc_ana_read(0xD0, &rd) == 0)
+            ana_write_only(0xD0u, rd | 0x04000000u);
+    }
+    ana_write_only(0x0Du, c1);
+    ana_write_only(0x0Cu, c0);
+}
+
+static void wide_pll_apply(const PLL_PROFILE *p) {
+    if (!p) return;
+    if (p->clock_mhz < 20) {
+        /* Modo SD: el reloj de pixeles no se toca.  Escribir el PLL aqui
+         * desestabilizaba la salida y el SMC colgaba la consola. */
+        return;
+    }
+    pll_program(p->c0, p->c1, p->d0, p->d1, p->d2, p->d3);
+    g_pll_changed = 1;
+}
+static DWORD g_wide_vtotal_reg = 0;   /* actual 0x6010 value (refresh matched) */
+static DWORD g_core_fps_x100  = 0;    /* core fps * 100, from the beacon */
+static int   g_wide_pll_sel   = 0;    /* 0 auto, 1/2 = 54 MHz candidates */
+static int   g_wide_hold      = 0;    /* 1 = per-game override, no auto-revert */
+static int   g_wide_engine    = 0;    /* 1 = modeline computed by sr_timing */
+static WIDE_MODE g_wide_cur;          /* exact mode currently programmed */
+static int   g_crt_vactive    = 0;    /* real active lines, 0 = 240/288 */
+static int   g_crt_hsize      = 100;  /* horizontal zoom % */
+static int   g_crt_hshift     = 0;    /* signed pixels */
+static int   g_crt_vshift     = 0;    /* signed lines */
+static int   g_ml_valid       = 0;    /* manual modeline requested */
+static DWORD g_ml_clock       = 0;
+static DWORD g_ml_htotal      = 0;
+static DWORD g_ml_hsync_s     = 0;
+static DWORD g_ml_hsync_e     = 0;
+static DWORD g_ml_vtotal_hl   = 0;
+
+/* Refresh-matched vertical total.
+ * The Xenos generator counts half-lines, so   vfreq = 2 * hfreq / vtotal.
+ * 59.94 Hz -> 525 half-lines (0x20C), 60.05 -> 524 (0x20B), PAL 50 -> 625. */
+static double wide_clock_hz(int mhz);
+
+static DWORD wide_vtotal_for(const WIDE_MODE *m) {
+    double pclk = wide_clock_hz(m->clock_mhz);
+    double hfreq = pclk / (double)m->htotal;
+    double fps = (double)g_core_fps_x100 / 100.0;
+    int hl;
+
+    if (fps < 45.0 || fps > 75.0) return m->vtotal_reg;
+    /* PAL: keep the proven 312-line raster (624 half-lines, 50.08 Hz).
+     * Only NTSC uses the refresh-matched half-line total. */
+    if (fps < 55.0) return m->vtotal_reg;
+
+    hl = (int)floor(2.0 * hfreq / fps + 0.5);
+    if (hl < m->height * 2 + 2) hl = m->height * 2 + 2;
+    return (DWORD)(hl - 1);
+}
+
+static double wide_clock_hz(int mhz) {
+    if (mhz == 25) return 25.175e6;
+    if (mhz == 27) return 27.0e6;
+    if (mhz == 54) return 54.0e6;
+    if (mhz >= 70) return 74.25e6;
+    return 13.5e6;
+}
+
+/* Timing horizontal real de 15 kHz: sync 4.7 us, back porch 5.7 us, activo y
+ * el resto como front porch.  Asi el pulso de sincronismo mide lo que espera
+ * un TV (0.6 us con 16 px a 25 MHz NO engancha) y la ventana activa queda
+ * centrada. */
+static void wide_h_regs(const WIDE_MODE *m, DWORD *out_total, DWORD *out_blank,
+                        DWORD *out_sync, int *out_lead) {
+    double clk = wide_clock_hz(m->clock_mhz);
+    int sync = (int)(clk * 4.7e-6 + 0.5);
+    int back = (int)(clk * 5.7e-6 + 0.5);
+    int lead = sync + back;
+    int max_lead = m->htotal - m->width - 16;
+    if (sync < 16) sync = 16;
+    if (max_lead < 16) max_lead = 16;
+    if (lead > max_lead) lead = max_lead;
+    *out_total = (DWORD)(m->htotal - 1);
+    *out_blank = ((DWORD)lead << 16) | (DWORD)(lead + m->width);
+    *out_sync  = (DWORD)sync << 16;
+    if (out_lead) *out_lead = lead;
+}
+static void wide_write_h(const WIDE_MODE *m) {
+    DWORD vtotal = g_wide_engine ? m->vtotal_reg : wide_vtotal_for(m);
+    DWORD htotal_reg, hblank_reg, hsync_reg;
+    if (vtotal != 0u) g_wide_vtotal_reg = vtotal;
+    wide_h_regs(m, &htotal_reg, &hblank_reg, &hsync_reg, NULL);
+    mmio_write(0x60E8, 1);
+    mmio_write(0x65CC, 0x00010000);
+    mmio_write(0x6000, htotal_reg);
+    mmio_write(0x6004, hblank_reg);
+    mmio_write(0x6008, hsync_reg);
+    mmio_write(0x600C, 0);
+    mmio_write(0x6010, (vtotal != 0u) ? vtotal : m->vtotal_reg);
+    mmio_write(0x6014, m->vblank_reg);
+    mmio_write(0x6018, m->vsync_reg);
+    mmio_write(0x601C, 0);
+    mmio_write(0x6030, 1);
+    mmio_write(0x6528, 0);
+    mmio_write(0x65CC, 0);
+    mmio_write(0x60E8, 0);
+}
+/* True when the CRTC no longer holds the wide H timing we programmed. */
+static int wide_needs_sync(void) {
+    const WIDE_MODE *m;
+    if (!g_wide_active) return 0;
+    m = &g_wide_cur;
+    if (!m->htotal) return 0;
+    if (mmio_read(0x6000) != (DWORD)(m->htotal - 1)) return 1;
+    {
+        DWORD t, b, s;
+        wide_h_regs(m, &t, &b, &s, NULL);
+        if (mmio_read(0x6004) != b) return 1;
+        if (mmio_read(0x6008) != s) return 1;
+    }
+    if (mmio_read(0x6010) != ((g_wide_vtotal_reg != 0u) ? g_wide_vtotal_reg : m->vtotal_reg)) return 1;
+    return 0;
+}
+
+static void enable_wide_240p(int width, int height) {
+    const WIDE_MODE *m = NULL;
+    const PLL_PROFILE *p;
+    int i;
+
+    /* 54 MHz candidates only make sense at 2560 (the only mode that needs it) */
+    if (g_wide_pll_sel > 0 && width >= 1920) {
+        for (i = 0; i < (int)(sizeof(g_wide54_modes) / sizeof(g_wide54_modes[0])); i++) {
+            if (g_wide54_modes[i].height == ((height == 288) ? 288 : 240)) {
+                m = &g_wide54_modes[i];
+                break;
+            }
+        }
+    }
+    if (!m) m = wide_find(width, height);
+    if (!m && height != 240 && height != 288) return;
+    if (!m) m = wide_find(width, 240);
+    if (!m) return;
+    /* v3.1 final: sin raster ancho (ventana del codificador = 640). */
+    if (m->width > 640) return;
+    width = m->width;
+
+    if (!g_wide_active) {
+        g_wide_saved_6000 = mmio_read(0x6000);
+        g_wide_saved_6004 = mmio_read(0x6004);
+        g_wide_saved_6008 = mmio_read(0x6008);
+        g_wide_saved_600C = mmio_read(0x600C);
+        wide_pll_save();
+    }
+
+    if (!is_240p_active()) save_480i_mmio_snapshot();
+
+    apply_patches(g_patches_240p, 7);
+    hana_write_4(0x2601820Cu, 0x23232323u, 0x83814068u, 0x10B420FEu);
+
+    p = pll_find_sel(m->clock_mhz, (m->clock_mhz == 54) ? g_wide_pll_sel : 0);
+    wide_pll_apply(p);
+    g_wide_engine = 0;
+    g_wide_cur = *m;
+    wide_write_h(m);
+
+    g_sharp_applied = 0;
+    g_wide_active = 1;
+    g_wide_width  = m->width;
+    /* Per-game overrides (wide_hold) must stay until the game exits; manual
+     * menu tests keep the 10 s auto-revert safety. */
+    g_wide_test   = g_wide_hold ? 0 : 1;
+    g_wide_test_ticks = 0;
+    g_active_mode = (m->width >= 2560) ? VIDEO_MODE_2560X240
+                  : (m->width >= 1920) ? VIDEO_MODE_1920X240
+                                       : VIDEO_MODE_1280X240;
+    if (m->height == 288) g_active_mode = VIDEO_MODE_288P;
+}
+
+/* v3.1: real 1:1 modeline for native widths (256..1024).
+ *
+ * The timing engine (sr_timing.c) computes the exact horizontal timing for the
+ * requested width at the 15 kHz line rate, and the plugin programs it with the
+ * captured 13.5 / 27 MHz PLL profiles.  Vertical keeps the proven 240/288-line
+ * trick, which is exactly what a 15 kHz CRT expects for a 224/240-line game.
+ * No downscaling, no fake super-resolution: the raster really is that wide. */
+static int enable_modeline_1to1(int width, int height) {
+    sr_source src;
+    sr_request req;
+    sr_mode m;
+    const sr_monitor *mon;
+    const PLL_PROFILE *p;
+    DWORD vblank, vsync;
+    double fps;
+
+    if (width < 256) width = 256;
+    if (width > 1024) width = 1024;
+    width = (width + 7) & ~7;
+    if (height != 240 && height != 288) height = 240;
+
+    mon = (height == 288) ? sr_monitor_pal() : sr_monitor_ntsc();
+    fps = (g_core_fps_x100 > 0) ? (double)g_core_fps_x100 / 100.0
+                                : (height == 288 ? 50.0 : 59.94);
+
+    memset(&src, 0, sizeof(src));
+    src.width = width;
+    src.height = height;
+    src.refresh = fps;
+    memset(&req, 0, sizeof(req));
+    req.target_width = width;
+    /* Real per-game vertical: 224/240/256/288 lines instead of always 240. */
+    if (g_crt_vactive >= 200 && g_crt_vactive <= 288) {
+        req.target_height = g_crt_vactive;
+    } else {
+        req.target_height = (height == 288) ? 288 : 240;
+    }
+    req.allow_interlace = 0;
+    req.max_clock = 3;
+    req.h_size_pct = (g_crt_hsize > 0) ? g_crt_hsize : 100;
+    req.h_shift    = g_crt_hshift;
+    req.v_shift    = g_crt_vshift;
+
+    if (sr_calc(&src, &req, mon, &m) != 0) return 0;
+    if (m.pclock_mhz > 28.0 && m.pclock_mhz < 60.0 && g_wide_pll_sel == 0) {
+        /* 54 MHz is not derivable: fall back to the known 74.25 profile. */
+        req.force_clock = 4;
+        if (sr_calc(&src, &req, mon, &m) != 0) return 0;
+    }
+    if (m.hactive < width) width = m.hactive;
+
+    if (m.pclock_mhz < 20.0)      p = pll_find(13);
+    else if (m.pclock_mhz < 40.0) p = pll_find(27);
+    else if (m.pclock_mhz < 60.0) p = pll_find_sel(54, g_wide_pll_sel);
+    else                          p = pll_find(74);
+    if (!p) return 0;
+
+    if (!g_wide_active) {
+        g_wide_saved_6000 = mmio_read(0x6000);
+        g_wide_saved_6004 = mmio_read(0x6004);
+        g_wide_saved_6008 = mmio_read(0x6008);
+        g_wide_saved_600C = mmio_read(0x600C);
+        wide_pll_save();
+    }
+    if (!is_240p_active()) save_480i_mmio_snapshot();
+
+    apply_patches(g_patches_240p, 7);
+    hana_write_4(0x2601820Cu, 0x23232323u, 0x83814068u, 0x10B420FEu);
+    wide_pll_apply(p);
+
+    /* Vertical blanking.  For a real per-game line count the window is
+     * centred inside the total; otherwise the proven kernel values are kept. */
+    if (m.vactive != ((height == 288) ? 288 : 240) && m.vtotal > m.vactive + 2) {
+        int blank = m.vtotal - m.vactive;
+        int bend  = blank / 2;
+        int bstart = m.vtotal - bend;
+        vblank = ((DWORD)bend << 16) | (DWORD)bstart;
+    } else {
+        vblank = (height == 288) ? 0x002C026Cu : 0x00260206u;
+    }
+    vsync  = 0x00060000u;
+
+    g_wide_cur.width        = m.hactive;
+    g_wide_cur.height       = height;
+    g_wide_cur.clock_mhz    = (int)(m.pclock_mhz + 0.5);
+    g_wide_cur.htotal       = m.htotal;
+    g_wide_cur.hsync_start  = m.hsync_start;
+    g_wide_cur.hsync_end    = m.hsync_end;
+    g_wide_cur.hblank_start = m.hblank_start;
+    g_wide_cur.hblank_end   = m.hblank_end;
+    g_wide_cur.vtotal_reg   = (DWORD)(m.vhalflines - 1);
+    g_wide_cur.vblank_reg   = vblank;
+    g_wide_cur.vsync_reg    = vsync;
+
+    g_wide_engine = 1;
+    wide_write_h(&g_wide_cur);
+
+    g_sharp_applied = 0;
+    g_wide_active = 1;
+    g_wide_width  = m.hactive;
+    g_wide_test   = g_wide_hold ? 0 : 1;
+    g_wide_test_ticks = 0;
+    g_active_mode = (height == 288) ? VIDEO_MODE_288P : VIDEO_MODE_240P;
+    return 1;
+}
+
+/* Manual modeline (Arcade OSD style).  The frontend parses
+ *   modeline=640x240,13.5,858,660,723,524
+ * and sends the raw numbers here; the plugin validates them and programs the
+ * CRT exactly.  Only the four captured PLL clocks are accepted. */
+static int enable_modeline_raw(int width, int height) {
+    const PLL_PROFILE *p;
+    DWORD vblank, vsync;
+    int clk = (int)g_ml_clock;
+
+    if (!g_ml_valid) return 0;
+    if (width < 256 || width > 2560) return 0;
+    if (height != 240 && height != 288) height = 240;
+    if (g_ml_htotal <= (DWORD)width + 8u || g_ml_htotal > 8192u) return 0;
+    if (g_ml_hsync_s < (DWORD)width || g_ml_hsync_e <= g_ml_hsync_s ||
+        g_ml_hsync_e > g_ml_htotal) return 0;
+    if (g_ml_vtotal_hl < (DWORD)(height * 2 + 2)) return 0;
+
+    if (clk >= 1300 && clk < 1800)      p = pll_find(13);
+    else if (clk >= 2500 && clk < 3000) p = pll_find(27);
+    else if (clk >= 5000 && clk < 6000) p = pll_find_sel(54, g_wide_pll_sel);
+    else if (clk >= 7000 && clk <= 7600) p = pll_find(74);
+    else return 0;
+    if (!p) return 0;
+
+    if (!g_wide_active) {
+        g_wide_saved_6000 = mmio_read(0x6000);
+        g_wide_saved_6004 = mmio_read(0x6004);
+        g_wide_saved_6008 = mmio_read(0x6008);
+        g_wide_saved_600C = mmio_read(0x600C);
+        wide_pll_save();
+    }
+    if (!is_240p_active()) save_480i_mmio_snapshot();
+
+    apply_patches(g_patches_240p, 7);
+    hana_write_4(0x2601820Cu, 0x23232323u, 0x83814068u, 0x10B420FEu);
+    wide_pll_apply(p);
+
+    if (g_crt_vactive >= 200 && g_crt_vactive <= 288) {
+        int lines = g_ml_vtotal_hl / 2;
+        if (lines > g_crt_vactive + 2) {
+            int bend = (lines - g_crt_vactive) / 2;
+            int bstart = lines - bend;
+            vblank = ((DWORD)bend << 16) | (DWORD)bstart;
+        } else {
+            vblank = (height == 288) ? 0x002C026Cu : 0x00260206u;
+        }
+    } else {
+        vblank = (height == 288) ? 0x002C026Cu : 0x00260206u;
+    }
+    vsync = 0x00060000u;
+
+    g_wide_cur.width        = width;
+    g_wide_cur.height       = height;
+    g_wide_cur.clock_mhz    = clk / 100;
+    g_wide_cur.htotal       = (int)g_ml_htotal;
+    g_wide_cur.hsync_start  = (int)g_ml_hsync_s;
+    g_wide_cur.hsync_end    = (int)g_ml_hsync_e;
+    g_wide_cur.hblank_start = width;
+    g_wide_cur.hblank_end   = (int)g_ml_htotal;
+    g_wide_cur.vtotal_reg   = (DWORD)(g_ml_vtotal_hl - 1);
+    g_wide_cur.vblank_reg   = vblank;
+    g_wide_cur.vsync_reg    = vsync;
+
+    g_wide_engine = 1;
+    wide_write_h(&g_wide_cur);
+
+    g_sharp_applied = 0;
+    g_wide_active = 1;
+    g_wide_width  = width;
+    g_wide_test   = g_wide_hold ? 0 : 1;
+    g_wide_test_ticks = 0;
+    g_active_mode = (height == 288) ? VIDEO_MODE_288P : VIDEO_MODE_240P;
+    return 1;
+}
+
+static void disable_wide_240p(void) {
+    if (!g_wide_active) return;
+
+    /* Put the horizontal registers back first, then run the normal 480i
+     * restore so the vertical/scaler path is identical to v3.0. */
+    /* Restore the 13.5 MHz ANA profile first, then the horizontal CRTC.
+     * The 480i dump is the exact value set the kernel uses at boot. */
+    wide_pll_restore();
+
+    mmio_write(0x6000, g_wide_saved_6000);
+    mmio_write(0x6004, g_wide_saved_6004);
+    mmio_write(0x6008, g_wide_saved_6008);
+    mmio_write(0x600C, g_wide_saved_600C);
+
+    g_wide_active = 0;
+    g_wide_width  = 0;
+    g_wide_test   = 0;
+    g_wide_test_ticks = 0;
+
+    disable_240p();
+}
+
+/* Called from the worker loop: confirm or auto-revert the wide experiment. */
+static void wide_test_tick(int a_pressed) {
+    if (!g_wide_active || !g_wide_test) return;
+    if (a_pressed) {
+        g_wide_test = 0;   /* user confirmed: keep the mode */
+        return;
+    }
+    g_wide_test_ticks++;
+    if (g_wide_test_ticks >= 200) {   /* 200 * 50 ms = 10 s */
+        disable_wide_240p();
+    }
+}
+
 /* ==== PAL-50 288p / 240p real =============================================
  *
  * A diferencia del camino NTSC 240p, este NO parchea codigo del kernel.  El
@@ -575,7 +1217,7 @@ static void pal_write_crtc(int field_lines) {
     d = mmio_read(0x6538) & 0xFFFFu;
     mmio_write(0x6538, (d << 16) | d);
 
-    /* V_INIT del campo impar: idéntico al camino 240p (RUTA A) */
+    /* V_INIT del campo impar: idÃƒÂ©ntico al camino 240p (RUTA A) */
     cur_even = mmio_read(0x65C8);
     calc_v_inits(cur_even, &want_even, &want_odd);
     if (cur_even != want_even) mmio_write(0x65C8, want_even);
@@ -643,6 +1285,12 @@ static void pal_disable(void) {
 
 /* Restaura cualquier modo 240p Dream activo (NTSC 240p o PAL 288p). */
 static void dream_video_restore_480i(void) {
+    if (g_wide_active) {
+        /* Wide modes also changed the pixel PLL: disable_wide_240p restores
+         * the 13.5 MHz profile and the saved horizontal registers. */
+        disable_wide_240p();
+        return;
+    }
     if (g_pal288_active) pal_disable();
     if (is_240p_active()) disable_240p();
 }
@@ -672,7 +1320,16 @@ static void force_power_off(int touch_hana) {
     delay150ms.QuadPart  = -1500000LL;
     delay1500ms.QuadPart = -15000000LL;
 
-    if (is_240p_active()) {
+    if (g_wide_active) {
+        /* Restore the 13.5 MHz PLL before the kernel/AV teardown. */
+        if (touch_hana) {
+            disable_wide_240p();
+        } else {
+            wide_pll_apply(pll_find(13));
+            g_wide_active = 0;
+        }
+        if (is_240p_active()) disable_240p();
+    } else if (is_240p_active()) {
         if (touch_hana) {
             disable_240p();
         } else {
@@ -722,6 +1379,23 @@ typedef struct _DREAM240_IPC {
     DWORD cmd;          /* Emulator -> Plugin: 0=auto, 1=force 240p, 2=force 480i, 3=poweroff */
     DWORD plugin_ver;   /* Plugin -> Emulator: PLUGIN_VERSION_HEX when connected */
     DWORD plugin_mode;  /* Plugin -> Emulator: active VIDEO_MODE_* */
+    DWORD wide_req;     /* Emulator -> Plugin: 1280/1920/2560 with cmd 6 */
+    DWORD refresh_x100; /* Emulator -> Plugin: core fps * 100 (0 = unknown) */
+    DWORD pll_sel;      /* Emulator -> Plugin: 0 auto, 1/2 = 54 MHz candidates */
+    DWORD wide_hold;    /* Emulator -> Plugin: 1 = per-game override, no revert */
+    DWORD vactive;      /* Emulator -> Plugin: real active lines (0 = 240/288) */
+    DWORD hsize_pct;    /* Emulator -> Plugin: horizontal zoom, 100 = native */
+    DWORD hshift;       /* Emulator -> Plugin: horizontal shift, signed pixels */
+    DWORD vshift;       /* Emulator -> Plugin: vertical shift, signed lines */
+    DWORD ml_valid;     /* Emulator -> Plugin: 1 = manual modeline below */
+    DWORD ml_clock_x100;/* manual pixel clock * 100 */
+    DWORD ml_htotal;    /* manual H total */
+    DWORD ml_hsync_s;   /* manual hsync start */
+    DWORD ml_hsync_e;   /* manual hsync end */
+    DWORD ml_vtotal_hl; /* manual vertical total in half-lines */
+    DWORD diag6000, diag6004, diag6008, diag600C;
+    DWORD diag6010, diag6014, diag6018, diag6030, diagHana;
+    DWORD ana[16];
 } DREAM240_IPC;
 
 static DWORD read_le32(const BYTE* p) {
@@ -815,7 +1489,7 @@ static void scan_dream_binary(void) {
             }
             if (*(const DWORD*)addr == DREAM_BEACON_MAGIC) {
                 ver = *(const DWORD*)(addr + 4u);
-                if (ver == DREAM_BEACON_VERSION || ver == 2u) {
+                if (ver == 6u || ver == 5u || ver == 4u || ver == 3u || ver == 2u) {
                     g_dream.pBeacon = (volatile DREAM240_IPC*)addr;
                     g_dream.beacon_ver = ver;
                     break;
@@ -862,6 +1536,211 @@ static volatile T240_LIVE g_live = {
 };
 static int g_live_override = 0;
 
+/* ================================================================== */
+/*  v3.1 diagnostic log ("240p Sync" hardware mapping)                */
+/*                                                                    */
+/*  Read-only: it never writes CRTC/HANA registers.  It records the   */
+/*  real horizontal/vertical CRTC state in every mode the console     */
+/*  goes through, so the true 1280x240 / 2560x240 timings can be      */
+/*  derived from the hardware instead of guessed.                     */
+/* ================================================================== */
+
+static HANDLE g_diag_h      = INVALID_HANDLE_VALUE;
+static int    g_diag_lines  = 0;
+
+static void diag_open(void)
+{
+    ANSI_STRING name;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    LARGE_INTEGER_K size;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    NTSTATUS st;
+
+    if (g_diag_h != INVALID_HANDLE_VALUE) return;
+
+    size.QuadPart = 0;
+    oa.RootDirectory = NULL;
+    oa.Attributes = 0x40; /* OBJ_CASE_INSENSITIVE */
+
+    RtlInitAnsiString(&name, "\\??\\Hdd1:\\t240_diag.txt");
+    oa.ObjectName = &name;
+    st = NtCreateFile(&h, 0x40000000u /* GENERIC_WRITE */, &oa, &iosb, &size,
+                      0x80u, 0x3u, 5u /* FILE_OVERWRITE_IF */, 0x60u);
+    if (st < 0 || h == INVALID_HANDLE_VALUE) {
+        RtlInitAnsiString(&name, "\\??\\Device\\Harddisk0\\Partition1\\t240_diag.txt");
+        oa.ObjectName = &name;
+        st = NtCreateFile(&h, 0x40000000u, &oa, &iosb, &size,
+                          0x80u, 0x3u, 5u, 0x60u);
+    }
+    if (st < 0 || h == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    g_diag_h = h;
+}
+
+static void diag_close(void)
+{
+    if (g_diag_h != INVALID_HANDLE_VALUE) {
+        NtClose(g_diag_h);
+        g_diag_h = INVALID_HANDLE_VALUE;
+    }
+}
+
+static void diag_write(const char *s)
+{
+    IO_STATUS_BLOCK iosb;
+    DWORD len;
+
+    if (g_diag_h == INVALID_HANDLE_VALUE || !s) return;
+    len = (DWORD)strlen(s);
+    if (len == 0) return;
+    NtWriteFile(g_diag_h, NULL, NULL, NULL, &iosb, (PVOID)s, len, NULL);
+}
+
+static void diag_line(const char *s)
+{
+    if (g_diag_lines > 4000) return;
+    diag_write(s);
+    diag_write("\r\n");
+    g_diag_lines++;
+}
+
+static const char *diag_mode_name(int mode)
+{
+    switch (mode) {
+    case VIDEO_MODE_480I:      return "480i";
+    case VIDEO_MODE_240P:      return "240p";
+    case VIDEO_MODE_1280X240:  return "1280x240";
+    case VIDEO_MODE_1920X240:  return "1920x240";
+    case VIDEO_MODE_2560X240:  return "2560x240";
+    case VIDEO_MODE_288P:      return "288p";
+    case VIDEO_MODE_PAL240:    return "PAL240";
+    default:                   return "?";
+    }
+}
+
+static void diag_dump(const char *tag)
+{
+    char line[512];
+
+    if (g_diag_h == INVALID_HANDLE_VALUE) return;
+
+    sprintf(line,
+            "[%s] mode=%s 6000=%08X 6004=%08X 6008=%08X 600C=%08X "
+            "6010=%08X 6014=%08X 6018=%08X 601C=%08X 6020=%08X 6028=%08X 6030=%08X",
+            tag, diag_mode_name(g_active_mode),
+            (unsigned)mmio_read(0x6000), (unsigned)mmio_read(0x6004),
+            (unsigned)mmio_read(0x6008), (unsigned)mmio_read(0x600C),
+            (unsigned)mmio_read(0x6010), (unsigned)mmio_read(0x6014),
+            (unsigned)mmio_read(0x6018), (unsigned)mmio_read(0x601C),
+            (unsigned)mmio_read(0x6020), (unsigned)mmio_read(0x6028),
+            (unsigned)mmio_read(0x6030));
+    diag_line(line);
+
+    sprintf(line,
+            "   6110=%08X 6528=%08X 6538=%08X 6584=%08X 6594=%08X "
+            "65C4=%08X 65C8=%08X 65DC=%08X 60E8=%08X hana_shadow=%08X",
+            (unsigned)mmio_read(0x6110), (unsigned)mmio_read(0x6528),
+            (unsigned)mmio_read(0x6538), (unsigned)mmio_read(0x6584),
+            (unsigned)mmio_read(0x6594), (unsigned)mmio_read(0x65C4),
+            (unsigned)mmio_read(0x65C8), (unsigned)mmio_read(0x65DC),
+            (unsigned)mmio_read(0x60E8),
+            (unsigned)(*(volatile DWORD*)0x800582C8));
+    diag_line(line);
+}
+
+static void diag_plan(void)
+{
+    sr_source src;
+    sr_request req;
+    sr_mode m;
+    char line[256];
+    int w;
+
+    diag_line("--- 240p Sync modeline proposals (computed, not applied) ---");
+
+    src.width = 320; src.height = 240;
+
+    src.refresh = 59.94;
+    for (w = 640; w <= 2560; w *= 2) {
+        memset(&req, 0, sizeof(req));
+        req.target_width = w;
+        req.allow_interlace = 1;
+        req.max_clock = 3;
+        if (sr_calc(&src, &req, sr_monitor_ntsc(), &m) == 0) {
+            sprintf(line, "NTSC %4d: %s", w, m.text);
+            diag_line(line);
+        }
+    }
+
+    src.refresh = 50.0;
+    src.height = 288;
+    for (w = 640; w <= 2560; w *= 2) {
+        memset(&req, 0, sizeof(req));
+        req.target_width = w;
+        req.allow_interlace = 1;
+        req.max_clock = 3;
+        if (sr_calc(&src, &req, sr_monitor_pal(), &m) == 0) {
+            sprintf(line, "PAL  %4d: %s", w, m.text);
+            diag_line(line);
+        }
+    }
+
+    src.width = 640; src.height = 480; src.refresh = 59.94;
+    memset(&req, 0, sizeof(req));
+    req.allow_interlace = 1;
+    req.max_clock = 3;
+    if (sr_calc(&src, &req, sr_monitor_ntsc(), &m) == 0) {
+        sprintf(line, "NTSC 480i: %s", m.text);
+        diag_line(line);
+    }
+}
+
+static void diag_tick(DWORD tick)
+{
+    static DWORD last_6010 = 0xFFFFFFFFu;
+    static DWORD last_6030 = 0xFFFFFFFFu;
+    static DWORD last_6584 = 0xFFFFFFFFu;
+    static int   started = 0;
+    DWORD r6010, r6030, r6584;
+
+    if (!g_in_dream || mmio_read(0x6110) == 0u) return;
+
+    if (g_diag_h == INVALID_HANDLE_VALUE) {
+        if ((tick % 400u) != 0u) return;   /* retry every ~20 s */
+        diag_open();
+        if (g_diag_h == INVALID_HANDLE_VALUE) return;
+    }
+
+    if (!started) {
+        char line[128];
+        strcpy(line, "=== 240p Dream / t240.xex v3.1 diagnostic (read-only) ===");
+        diag_line(line);
+        diag_plan();
+        started = 1;
+        diag_dump("boot");
+        last_6010 = mmio_read(0x6010);
+        last_6030 = mmio_read(0x6030);
+        last_6584 = mmio_read(0x6584);
+        return;
+    }
+
+    r6010 = mmio_read(0x6010);
+    r6030 = mmio_read(0x6030);
+    r6584 = mmio_read(0x6584);
+
+    if (r6010 != last_6010 || r6030 != last_6030 || r6584 != last_6584) {
+        diag_dump("change");
+        last_6010 = r6010;
+        last_6030 = r6030;
+        last_6584 = r6584;
+    } else if ((tick % 600u) == 0u) {
+        diag_dump("heartbeat");
+    }
+}
+
+
 static void update_live_telemetry(void) {
     g_live.mmio_6010 = mmio_read(0x6010);
     g_live.mmio_6014 = mmio_read(0x6014);
@@ -878,6 +1757,12 @@ static void update_live_telemetry(void) {
 
 static void process_live_cmd(void) {
     DWORD cmd = g_live.cmd;
+    if (cmd == DREAM_CMD_DIAG) {
+        g_live.cmd = 0u;
+        diag_open();
+        diag_dump("manual");
+        return;
+    }
     if (cmd == 2u) {
         g_live.cmd = 0u;
         g_live_override = 0;
@@ -960,6 +1845,11 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
     KeDelayExecutionThread(0, FALSE, &delay2s);
 
     init_5b4 = *(volatile DWORD*)0x801705B4u;
+    g_native_480p = (((mmio_read(0x6030) & 1u) == 0u) &&
+                     ((mmio_read(0x6010) & 0xFFFFu) > 400u)) ? 1 : 0;
+    if (g_native_480p) {
+        g_diag[3] |= 0x40000000u;
+    }
 
     for (;;) {
         XINPUT_STATE xs;
@@ -975,6 +1865,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
         }
 
         process_live_cmd();
+        diag_tick(tick);
         if ((tick % 10u) == 0u && mmio_read(0x6110) != 0u) {
             update_live_telemetry();
         }
@@ -1009,6 +1900,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
         if (pXamInputGetState != NULL) {
             DWORD u;
             int now_240 = 0;
+            int a_now = 0;
             WORD sticks = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
             for (u = 0; u < 4; u++) {
                 DWORD rc = pXamInputGetState(u, 0, &xs);
@@ -1020,12 +1912,16 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                         ? (((DWORD)xs.Gamepad.bLeftTrigger << 24) | ((DWORD)xs.Gamepad.bRightTrigger << 16) | (DWORD)xs.Gamepad.wButtons)
                         : (0xE0000000u | (rc & 0xFFFFu));
                 }
+                if (rc == 0 && (xs.Gamepad.wButtons & XINPUT_GAMEPAD_A)) {
+                    a_now = 1;
+                }
                 if (rc == 0 && (xs.Gamepad.bLeftTrigger > 100) && (xs.Gamepad.bRightTrigger > 100) &&
                     ((xs.Gamepad.wButtons & sticks) == sticks)) {
                     now_240 = 1;
                     break;
                 }
             }
+            wide_test_tick(a_now);
 
             if (now_240 && !combo_240_held) {
                 combo_240_held = 1;
@@ -1054,8 +1950,21 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
 
         /* Direct 240p Dream Emulator Control ('S240' v3 IPC) & Native 360/XBLA Title Persistence */
         scan_dream_binary();
-        g_in_dream = (g_dream.pBeacon != NULL && MmIsAddressValid((PVOID)g_dream.pBeacon) &&
-                      g_dream.pBeacon->magic == DREAM_BEACON_MAGIC) ? 1 : 0;
+        {
+            static int prev_in_dream = 0;
+            g_in_dream = (g_dream.pBeacon != NULL && MmIsAddressValid((PVOID)g_dream.pBeacon) &&
+                          g_dream.pBeacon->magic == DREAM_BEACON_MAGIC) ? 1 : 0;
+            /* v3.1: leaving the game must ALWAYS return to 480i.  240p/288p and
+             * the wide rasters are not readable in the menu, so this transition
+             * is the last line of defence if a command was missed. */
+            if (prev_in_dream && !g_in_dream) {
+                dream_video_restore_480i();
+                native_state = NATIVE_STATE_OFF;
+                manual_override = 0;
+                dream_owned = 0;
+            }
+            prev_in_dream = g_in_dream;
+        }
 
         /* If title image is momentarily unmapped during XamLoaderLaunchTitle, disarm 240p immediately */
         if (!g_dream.scanned) {
@@ -1107,6 +2016,38 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
             DWORD b_w = g_dream.pBeacon->width;
             DWORD b_h = g_dream.pBeacon->height;
             DWORD b_cmd = (g_dream.beacon_ver >= 3u) ? g_dream.pBeacon->cmd : DREAM_CMD_AUTO;
+            g_core_fps_x100 = (g_dream.beacon_ver >= 4u) ? g_dream.pBeacon->refresh_x100 : 0u;
+            /* Diagnostico fiable: el launcher lo escribe a disco. */
+            if (g_dream.beacon_ver >= 5u) {
+                g_dream.pBeacon->diag6000 = mmio_read(0x6000);
+                g_dream.pBeacon->diag6004 = mmio_read(0x6004);
+                g_dream.pBeacon->diag6008 = mmio_read(0x6008);
+                g_dream.pBeacon->diag600C = mmio_read(0x600C);
+                g_dream.pBeacon->diag6010 = mmio_read(0x6010);
+                g_dream.pBeacon->diag6014 = mmio_read(0x6014);
+                g_dream.pBeacon->diag6018 = mmio_read(0x6018);
+                g_dream.pBeacon->diag6030 = mmio_read(0x6030);
+                g_dream.pBeacon->diagHana  = *(volatile DWORD*)0x800582C8u;
+            }
+            /* v3.1: PLL real en SD y lectura de vuelta tras programar ancho. */
+            if (g_dream.beacon_ver >= 6u) {
+                int ai;
+                if (!g_ana_sd_valid) { ana_dump6(g_ana_sd); g_ana_sd_valid = 1; }
+                for (ai = 0; ai < 6; ai++) g_dream.pBeacon->ana[ai] = g_ana_sd[ai];
+                for (ai = 0; ai < 6; ai++) g_dream.pBeacon->ana[6 + ai] = g_ana_wide_valid ? g_ana_wide[ai] : 0u;
+            }
+            g_wide_pll_sel  = (g_dream.beacon_ver >= 4u) ? (int)g_dream.pBeacon->pll_sel : 0;
+            g_wide_hold     = (g_dream.beacon_ver >= 4u) ? (int)g_dream.pBeacon->wide_hold : 0;
+            g_crt_vactive   = (g_dream.beacon_ver >= 4u) ? (int)g_dream.pBeacon->vactive : 0;
+            g_crt_hsize     = (g_dream.beacon_ver >= 4u) ? (int)g_dream.pBeacon->hsize_pct : 100;
+            g_crt_hshift    = (g_dream.beacon_ver >= 4u) ? (int)g_dream.pBeacon->hshift : 0;
+            g_crt_vshift    = (g_dream.beacon_ver >= 4u) ? (int)g_dream.pBeacon->vshift : 0;
+            g_ml_valid      = (g_dream.beacon_ver >= 4u) ? (int)g_dream.pBeacon->ml_valid : 0;
+            g_ml_clock      = (g_dream.beacon_ver >= 4u) ? g_dream.pBeacon->ml_clock_x100 : 0u;
+            g_ml_htotal     = (g_dream.beacon_ver >= 4u) ? g_dream.pBeacon->ml_htotal : 0u;
+            g_ml_hsync_s    = (g_dream.beacon_ver >= 4u) ? g_dream.pBeacon->ml_hsync_s : 0u;
+            g_ml_hsync_e    = (g_dream.beacon_ver >= 4u) ? g_dream.pBeacon->ml_hsync_e : 0u;
+            g_ml_vtotal_hl  = (g_dream.beacon_ver >= 4u) ? g_dream.pBeacon->ml_vtotal_hl : 0u;
 
             /* Publish live plugin status back to 240p Dream memory */
             if (g_dream.beacon_ver >= 3u) {
@@ -1114,64 +2055,172 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                 g_dream.pBeacon->plugin_mode = dream_active_video_mode();
             }
 
+            if (g_native_480p) {
+                /* Solo captura de diagnostico: no programar nada. */
+                continue;
+            }
             if (b_cmd == DREAM_CMD_POWEROFF) {
                 g_dream.pBeacon->cmd = DREAM_CMD_AUTO;
                 force_power_off(1);
+            } else if (b_cmd == DREAM_CMD_DIAG) {
+                g_dream.pBeacon->cmd = DREAM_CMD_AUTO;
+                diag_open();
+                diag_dump("manual");
+            } else if (b_cmd == DREAM_CMD_AUTO && g_wide_hold &&
+                       ((g_dream.beacon_ver >= 4u) ? g_dream.pBeacon->wide_req : 0u) >= 256u) {
+                /* True 1:1: the frontend asks for the core's native width and
+                 * the plugin programs a real modeline for it.  Per-game
+                 * overrides also come through here and never auto-revert. */
+                DWORD req_w = g_dream.pBeacon->wide_req;
+                int req_h = (b_h >= 288u) ? 288 : 240;
+                /* Geometry changes (Arcade OSD) force a reprogram of the same
+                 * modeline so H/V size and position apply live. */
+                static int last_hs = -999, last_hsh = -999, last_vsh = -999, last_va = -1;
+                const int geo_changed = (g_crt_hsize != last_hs || g_crt_hshift != last_hsh ||
+                                          g_crt_vshift != last_vsh || g_crt_vactive != last_va);
+                /* v3.1 final: sin 1:1 ancho; cualquier peticion > 640 se sirve
+                 * con el raster probado de 640 para no romper la sincronia. */
+                if (req_w > 640u) req_w = 640u;
+                if (!g_wide_active || g_wide_width != wide_norm_w((int)req_w) || geo_changed) {
+                    if (mmio_read(0x6110) != 0u || dream_wait_ticks >= 20) {
+                        last_hs = g_crt_hsize; last_hsh = g_crt_hshift;
+                        last_vsh = g_crt_vshift; last_va = g_crt_vactive;
+                        if (g_pal288_active) pal_disable();
+                        dream_owned = 1;
+                        manual_override = 0;
+                        native_state = NATIVE_STATE_OFF;
+                        if (g_ml_valid) {
+                            enable_modeline_raw((int)req_w, req_h);
+                        } else if (req_w < 1280u) {
+                            enable_modeline_1to1((int)req_w, req_h);
+                        } else {
+                            enable_wide_240p((int)req_w, req_h);
+                        }
+                    } else {
+                        dream_wait_ticks++;
+                    }
+                } else if (wide_needs_sync()) {
+                    wide_write_h(&g_wide_cur);
+                    wide_write_h(&g_wide_cur);
+                }
+            } else if (b_cmd == DREAM_CMD_WIDE) {
+                /* v3.1: real wide raster experiment (1280/1920/2560 x 240).
+                 * Auto-reverts after 10 s unless A is pressed. */
+                DWORD req_w = (g_dream.beacon_ver >= 4u) ? g_dream.pBeacon->wide_req : 0u;
+                DWORD req_h = b_h;
+                g_dream.pBeacon->cmd = DREAM_CMD_AUTO;
+                if (req_w >= 1280u) {
+                    if (g_pal288_active) pal_disable();
+                    dream_owned = 1;
+                    manual_override = 0;
+                    native_state = NATIVE_STATE_OFF;
+                    enable_wide_240p((int)req_w, (req_h >= 288u) ? 288 : 240);
+                }
             } else if (b_cmd == DREAM_CMD_480I) {
                 dream_owned = 0;
                 manual_override = 0;
                 native_state = NATIVE_STATE_OFF;
-                dream_video_restore_480i();
+                if (g_wide_active) {
+                    disable_wide_240p();
+                } else {
+                    dream_video_restore_480i();
+                }
             } else if (b_cmd == DREAM_CMD_288P && b_w > 0u) {
                 /* PAL-50: el frontend ya cambio el panel a 50 Hz.  Con
                  * backbuffer 288 -> 288p real; con 240 -> 240p@50 (reserva).
                  * Aqui solo se convierte el raster. */
                 int field_lines = (b_h > 0u && b_h <= 256u) ? 240 : 288;
-                dream_owned = 0;
-                manual_override = 0;
-                native_state = NATIVE_STATE_OFF;
-                if (is_240p_active()) disable_240p();
-                if (!g_pal288_active || g_pal_field_lines != field_lines) {
-                    pal_enable(field_lines);
-                } else if (pal_needs_sync(field_lines)) {
-                    pal_write_crtc(field_lines);
-                }
-            } else if (b_cmd == DREAM_CMD_240P && b_w > 0u) {
-                int res_mode = VIDEO_MODE_240P;
-                if (g_pal288_active) pal_disable();
-                if (b_w >= 1900u) res_mode = VIDEO_MODE_1920X240;
-                else if (b_w >= 1200u) res_mode = VIDEO_MODE_1280X240;
                 dream_owned = 1;
                 manual_override = 0;
                 native_state = NATIVE_STATE_OFF;
-                if (!is_240p_active() || g_active_mode != res_mode) {
-                    g_live_override = 0;
-                    enable_240p_mode(res_mode);
-                } else if (!g_live_override && needs_240p_mmio_sync()) {
-                    sync_240p_mmio();
+                if (b_w >= 1280u) {
+                    /* v3.1: PAL 1:1 wide (2560x288 etc.).  The wide path owns
+                     * the whole raster, so do not run the 640x288 PAL path. */
+                    if (!g_wide_active || g_wide_width != wide_norm_w((int)b_w)) {
+                        if (g_pal288_active) pal_disable();
+                        g_live_override = 0;
+                        enable_wide_240p((int)b_w, 288);
+                    } else if (wide_needs_sync()) {
+                        wide_write_h(wide_find((int)b_w, 288));
+                    }
+                } else {
+                    if (g_wide_active) {
+                        disable_wide_240p();
+                    } else if (is_240p_active()) {
+                        disable_240p();
+                    }
+                    if (!g_pal288_active || g_pal_field_lines != field_lines) {
+                        pal_enable(field_lines);
+                    } else if (pal_needs_sync(field_lines)) {
+                        pal_write_crtc(field_lines);
+                    }
+                }
+            } else if (b_cmd == DREAM_CMD_240P && b_w > 0u) {
+                int res_mode = VIDEO_MODE_240P;
+                int wide_h = (b_h >= 288u) ? 288 : 240;
+                if (g_pal288_active) pal_disable();
+                dream_owned = 1;
+                manual_override = 0;
+                native_state = NATIVE_STATE_OFF;
+                if (b_w >= 1280u) {
+                    /* v3.1: backbuffer >= 1280 means the frontend asked for a
+                     * real wide raster (1:1 mode). */
+                    if (!g_wide_active || g_wide_width != wide_norm_w((int)b_w)) {
+                        g_live_override = 0;
+                        enable_wide_240p((int)b_w, wide_h);
+                    } else if (wide_needs_sync()) {
+                        wide_write_h(wide_find((int)b_w, wide_h));
+                    }
+                } else {
+                    if (g_wide_active) disable_wide_240p();
+                    if (b_w >= 1900u) res_mode = VIDEO_MODE_1920X240;
+                    else if (b_w >= 1200u) res_mode = VIDEO_MODE_1280X240;
+                    if (!is_240p_active() || g_active_mode != res_mode) {
+                        g_live_override = 0;
+                        enable_240p_mode(res_mode);
+                    } else if (!g_live_override && needs_240p_mmio_sync()) {
+                        sync_240p_mmio();
+                    }
                 }
             } else if (b_w > 0u && b_h > 0u) {
                 manual_override = 0;
                 native_state = NATIVE_STATE_OFF;
-                if (b_menu != 0u || b_h > 256u) {
+                if (b_menu != 0u || b_h > 288u) {
                     dream_owned = 0;
-                    dream_video_restore_480i();
+                    if (g_wide_active) disable_wide_240p();
+                    else dream_video_restore_480i();
                 } else {
                     int res_mode = VIDEO_MODE_240P;
+                    int wide_h = (b_h >= 288u) ? 288 : 240;
                     if (g_pal288_active) pal_disable();
-                    if (b_w >= 1900u) res_mode = VIDEO_MODE_1920X240;
-                    else if (b_w >= 1200u) res_mode = VIDEO_MODE_1280X240;
                     dream_owned = 1;
 
-                    if (!is_240p_active() || g_active_mode != res_mode) {
-                        if (mmio_read(0x6110) != 0u || dream_wait_ticks >= 20) {
-                            g_live_override = 0;
-                            enable_240p_mode(res_mode);
-                        } else {
-                            dream_wait_ticks++;
+                    if (b_w >= 1280u) {
+                        if (!g_wide_active || g_wide_width != wide_norm_w((int)b_w)) {
+                            if (mmio_read(0x6110) != 0u || dream_wait_ticks >= 20) {
+                                g_live_override = 0;
+                                enable_wide_240p((int)b_w, wide_h);
+                            } else {
+                                dream_wait_ticks++;
+                            }
+                        } else if (wide_needs_sync()) {
+                            wide_write_h(wide_find((int)b_w, wide_h));
                         }
-                    } else if (!g_live_override && needs_240p_mmio_sync()) {
-                        sync_240p_mmio();
+                    } else {
+                        if (g_wide_active) disable_wide_240p();
+                        if (b_w >= 1900u) res_mode = VIDEO_MODE_1920X240;
+                        else if (b_w >= 1200u) res_mode = VIDEO_MODE_1280X240;
+
+                        if (!is_240p_active() || g_active_mode != res_mode) {
+                            if (mmio_read(0x6110) != 0u || dream_wait_ticks >= 20) {
+                                g_live_override = 0;
+                                enable_240p_mode(res_mode);
+                            } else {
+                                dream_wait_ticks++;
+                            }
+                        } else if (!g_live_override && needs_240p_mmio_sync()) {
+                            sync_240p_mmio();
+                        }
                     }
                 }
             }
@@ -1351,6 +2400,9 @@ BOOL APIENTRY DllMain(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lpReserve
             }
             NtClose(hThread);
         }
+    }
+    if (ul_reason_for_call == DLL_PROCESS_DETACH) {
+        diag_close();
     }
     return TRUE;
 }

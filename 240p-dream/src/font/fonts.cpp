@@ -8,8 +8,8 @@
 #include <stdio.h>
 
 Fileio Fonts::fileio;
-TTF_Font* Fonts::vFonts[2];
-TTF_Font* Fonts::vFallbackFonts[2];
+TTF_Font* Fonts::vFonts[MAX_FONTS];
+TTF_Font* Fonts::vFallbackFonts[MAX_FONTS];
 std::map<TTF_Font*, TTF_Font*> Fonts::fallbackOf;
 std::string Fonts::s_fallbackPath;
 std::vector<char> Fonts::s_fallbackData;
@@ -40,7 +40,7 @@ Fonts::~Fonts(){
     *
     */
 void Fonts::destroy(){
-    for (unsigned int i=0; i < 2; i++){
+    for (unsigned int i=0; i < MAX_FONTS; i++){
         if (vFonts[i] != NULL){
             TTF_CloseFont(vFonts[i]);
             vFonts[i] = NULL;
@@ -131,11 +131,14 @@ void Fonts::initFonts(int fontSize, const std::string& fallbackPath, bool fallba
 	/* La fuente pequenya era fontSize-9; con menus de 240p (12 px) eso daba
 	 * 3 px, ilegible. Ponemos un suelo de 9 px. */
 	const int smallSize = (fontSize - 9 < 9) ? 9 : (fontSize - 9);
+	const int mediumSize = (fontSize * 3 / 4 < 9) ? 9 : (fontSize * 3 / 4);
 	s_fallbackPath = fallbackPath;
 	vFonts[FONTBIG] = NULL;
 	vFonts[FONTSMALL] = NULL;
+	vFonts[FONTMEDIUM] = NULL;
 	vFallbackFonts[FONTBIG] = NULL;
 	vFallbackFonts[FONTSMALL] = NULL;
+	vFallbackFonts[FONTMEDIUM] = NULL;
 	fallbackOf.clear();
 
 	fileio.loadFromMem(Inter_SemiBold_ttf, Inter_SemiBold_ttf_size);
@@ -155,6 +158,14 @@ void Fonts::initFonts(int fontSize, const std::string& fallbackPath, bool fallba
 		}
 	}
 
+	SDL_RWops *RWOps3 = SDL_RWFromMem(fileio.getFile(), (int)fileio.getFileSize());
+	if (RWOps3 != NULL){
+		vFonts[FONTMEDIUM] = TTF_OpenFontRW(RWOps3, 1, mediumSize);
+		if (vFonts[FONTMEDIUM] == NULL) {
+			LOG_ERROR("Error al cargar fuente media: %s\n", TTF_GetError());
+		}
+	}
+
 	// Fuentes de reserva para los caracteres que Inter no tiene (chino,
 	// japones, coreano). Si el fichero no esta, se sigue sin ellas.
 	if (!s_fallbackPath.empty()){
@@ -170,10 +181,13 @@ void Fonts::initFonts(int fontSize, const std::string& fallbackPath, bool fallba
 		}
 		vFallbackFonts[FONTBIG] = openFallbackFont(fontSize);
 		vFallbackFonts[FONTSMALL] = openFallbackFont(smallSize);
+		vFallbackFonts[FONTMEDIUM] = openFallbackFont(mediumSize);
 		if (vFonts[FONTBIG] && vFallbackFonts[FONTBIG])
 			fallbackOf[vFonts[FONTBIG]] = vFallbackFonts[FONTBIG];
 		if (vFonts[FONTSMALL] && vFallbackFonts[FONTSMALL])
 			fallbackOf[vFonts[FONTSMALL]] = vFallbackFonts[FONTSMALL];
+		if (vFonts[FONTMEDIUM] && vFallbackFonts[FONTMEDIUM])
+			fallbackOf[vFonts[FONTMEDIUM]] = vFallbackFonts[FONTMEDIUM];
 		if (vFallbackFonts[FONTBIG] == NULL) {
 			LOG_ERROR("Sin fuente de reserva CJK: %s\n", s_fallbackPath.c_str());
 		}
@@ -181,7 +195,7 @@ void Fonts::initFonts(int fontSize, const std::string& fallbackPath, bool fallba
 }
 
 TTF_Font *Fonts::getFont(int fontId){
-    if (fontId <= FONTSMALL && fontId >= 0)
+    if (fontId >= 0 && fontId < MAX_FONTS)
         return vFonts[fontId];
     else
         return NULL;
@@ -415,12 +429,15 @@ int Fonts::getLineSkip(int fontId){
 
 TTF_Font* Fonts::createIndependentFont(int fontId){
 	ScopedFontLock lock(mutex);
-	if (fontId < 0 || fontId > FONTSMALL)
+	if (fontId < 0 || fontId >= MAX_FONTS)
 		return NULL;
 	if (s_fontSize <= 0 || fileio.getFile() == NULL)
 		return NULL;
 
-	const int sz = (fontId == FONTBIG) ? s_fontSize : ((s_fontSize - 9 < 9) ? 9 : (s_fontSize - 9));
+	int sz;
+	if (fontId == FONTBIG) sz = s_fontSize;
+	else if (fontId == FONTMEDIUM) sz = (s_fontSize * 3 / 4 < 9) ? 9 : (s_fontSize * 3 / 4);
+	else sz = (s_fontSize - 9 < 9) ? 9 : (s_fontSize - 9);
 	SDL_RWops* rw = SDL_RWFromMem(fileio.getFile(), (int)fileio.getFileSize());
 	if (!rw) return NULL;
 	// 2do arg = 1 -> TTF cierra el RWops al cerrar la fuente

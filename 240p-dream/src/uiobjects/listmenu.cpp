@@ -228,8 +228,13 @@ void ListMenu::draw(SDL_Surface *video_page, bool haveFocus){
 	//To scroll one letter in one second. We use the face_h because the width of 
     //a letter is not fixed.
     const float pixelsScrollFps = max(ceil(face_h_big / (float)textFps), 1.0f);
-	const SDL_Color colorTextSel = haveFocus ? Constant::colors[clBlack].sdlColor : Constant::colors[clDarkGray].sdlColor;
-	const SDL_Color colorTextNotSel = haveFocus ? Constant::colors[clWhite].sdlColor : Constant::colors[clDarkGray].sdlColor;
+	const bool nova = (Constant::uiThemeMode == 1);
+	const SDL_Color colorTextSel = haveFocus
+		? (nova ? Constant::colors[clWhite].sdlColor : Constant::colors[clBlack].sdlColor)
+		: Constant::colors[clDarkGray].sdlColor;
+	const SDL_Color colorTextNotSel = haveFocus
+		? (nova ? Constant::colors[clTxtNavBar].sdlColor : Constant::colors[clWhite].sdlColor)
+		: Constant::colors[clDarkGray].sdlColor;
 
 	//Creamos el rectangulo de elemento seleccionado translucido
 	SDL_Rect rectElem = {0, 0, this->getW() - 2 * marginX, face_h_big};
@@ -315,7 +320,17 @@ void ListMenu::draw(SDL_Surface *video_page, bool haveFocus){
 		//Drawing a faded background selection rectangle
         if (i == this->curPos){
 			SDL_Rect rectElemBlit = {this->getX() + marginX, this->getY() + (int)this->animSelY, rectElem.w, rectElem.h};
-			if (haveFocus && selecAlphaRec){
+			if (nova && haveFocus){
+				/* Nova: tarjeta redondeada con barra de acento cian. */
+				roundedBoxRGBA(video_page,
+					(Sint16)(rectElemBlit.x - 4), (Sint16)(rectElemBlit.y + 1),
+					(Sint16)(rectElemBlit.x + rectElemBlit.w + 4), (Sint16)(rectElemBlit.y + rectElemBlit.h - 2),
+					10, 0, 118, 190, 82);
+				boxRGBA(video_page,
+					(Sint16)(rectElemBlit.x - 4), (Sint16)(rectElemBlit.y + 1),
+					(Sint16)(rectElemBlit.x - 1), (Sint16)(rectElemBlit.y + rectElemBlit.h - 2),
+					0, 200, 255, 235);
+			} else if (haveFocus && selecAlphaRec){
 				SDL_BlitSurface(selecAlphaRec, NULL, video_page, &rectElemBlit);
 			} else {
 				rect(video_page, rectElemBlit.x, rectElemBlit.y, rectElemBlit.x + rectElemBlit.w - 1, rectElemBlit.y + rectElemBlit.h - 1, Constant::colors[clBkgMenu].sdlColor);
@@ -374,13 +389,28 @@ void ListMenu::draw(SDL_Surface *video_page, bool haveFocus){
 		const int scrollH = face_h_big;
 		const int scrollY = (int) (this->getY() + ((this->curPos) / (float)(this->listSize - 1)) * ((getScreenNumLines() - 1) * scrollH));
 		SDL_Rect rectElemScrollbar = {scrollX + 2, scrollY, 8, scrollH};
-		rect(video_page, rectElemScrollbar.x, rectElemScrollbar.y, rectElemScrollbar.x + rectElemScrollbar.w - 1, rectElemScrollbar.y + rectElemScrollbar.h - 1, Constant::colors[clBkgMenu].sdlColor);
+		if (nova){
+			roundedBoxRGBA(video_page, (Sint16)rectElemScrollbar.x, (Sint16)rectElemScrollbar.y,
+				(Sint16)(rectElemScrollbar.x + rectElemScrollbar.w - 1),
+				(Sint16)(rectElemScrollbar.y + rectElemScrollbar.h - 1),
+				4, 0, 200, 255, 190);
+		} else {
+			rect(video_page, rectElemScrollbar.x, rectElemScrollbar.y, rectElemScrollbar.x + rectElemScrollbar.w - 1, rectElemScrollbar.y + rectElemScrollbar.h - 1, Constant::colors[clBkgMenu].sdlColor);
+		}
 	}
 }
 
 void ListMenu::drawNavBar(SDL_Surface *video_page, const SDL_Color& txtColor,
                           TTF_Font *fontMenu, const int& face_h)
 {
+    const bool nova = (Constant::uiThemeMode == 1);
+    static int navTheme = -1;
+    if (navTheme != Constant::uiThemeMode){
+        navTheme = Constant::uiThemeMode;
+        if (navPath){ SDL_FreeSurface(navPath); navPath = NULL; }
+        lastTxtNav.clear();
+    }
+
     // --- 1. Construir txtNav ---
     std::string txtNav;
     if (!listZipped.file.empty()) {
@@ -413,20 +443,24 @@ void ListMenu::drawNavBar(SDL_Surface *video_page, const SDL_Color& txtColor,
 			navPath = NULL;
 		}
 		SDL_Surface *txtNavPath = NULL;
+		const SDL_Color navText = nova ? Constant::colors[clWhite].sdlColor
+		                               : Constant::colors[clBkgMenu].sdlColor;
 		if (!CfgLoader::configMain[cfg::smoothFonts].valueBool)
-			txtNavPath = Fonts::renderUtf8Solid  (fontMenu, txtNav.c_str(), Constant::colors[clBkgMenu].sdlColor);
+			txtNavPath = Fonts::renderUtf8Solid  (fontMenu, txtNav.c_str(), navText);
 		else
-			txtNavPath = Fonts::renderUtf8Blended(fontMenu, txtNav.c_str(), Constant::colors[clBkgMenu].sdlColor);
+			txtNavPath = Fonts::renderUtf8Blended(fontMenu, txtNav.c_str(), navText);
 
         TTF_SetFontStyle(fontMenu, prevStyle);
 
 		//Creamos una superficie transparente de color negro
-		Image::createRectAlphaFilled(navPath, rectNavPath, video_page->format, clBG, true);
+		Image::createRectAlphaFilled(navPath, rectNavPath, video_page->format,
+			nova ? clBkgMenuLighter : clBG, true);
 
         if (!txtNavPath || !navPath) 
 			return;
 
-		fastline(navPath, 0, rectNavPath.h-1, rectNavPath.w, rectNavPath.h-1, Constant::colors[clMenuBars].sdlColor);
+		fastline(navPath, 0, rectNavPath.h-1, rectNavPath.w, rectNavPath.h-1,
+			Constant::colors[nova ? clBorder : clMenuBars].sdlColor);
 		
 		//Y le dibujamos el texto renderizado anteriormente
 		SDL_Rect rectSrc = {0, 0, txtNavPath->w, face_h};

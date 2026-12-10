@@ -4,6 +4,42 @@
 #include <http/badgedownloader.h>
 #include <image/icons.h>
 #include <video/shaderpreset.h>
+#include <fstream>
+#include <cstdlib>
+
+extern void gestorSetOsdPattern(int on);
+#ifdef _XBOX
+extern int g_start_osd;
+#endif
+
+/* v3.1: load the Arcade-OSD geometry saved for this width. */
+static void loadOsdConfig(int width)
+{
+	std::ifstream f((Constant::getAppDir() + "\\240p_osd.ini").c_str());
+	if (!f.is_open()) return;
+	int fileW = 0, hsize = 100, hshift = 0, vshift = 0, vactive = 0, pattern = 0;
+	std::string line;
+	while (std::getline(f, line)) {
+		const std::size_t eq = line.find('=');
+		if (eq == std::string::npos) continue;
+		std::string key = line.substr(0, eq);
+		int val = atoi(line.substr(eq + 1).c_str());
+		if (key == "width") fileW = val;
+		else if (key == "hsize") hsize = val;
+		else if (key == "hshift") hshift = val;
+		else if (key == "vshift") vshift = val;
+		else if (key == "vactive") vactive = val;
+		else if (key == "pattern") pattern = val;
+	}
+	if (fileW != 0 && fileW != width) return;
+#ifdef _XBOX
+	SDL_XBOX_SetGeometry(hsize, hshift, vshift);
+	SDL_XBOX_SetVerticalLines(vactive);
+#endif
+	gestorSetOsdPattern(pattern);
+	LOG_INFO("OSD config: width=%d hsize=%d hshift=%d vshift=%d vactive=%d pattern=%d\n",
+	         fileW, hsize, hshift, vshift, vactive, pattern);
+}
 
 #ifdef _XBOX
 	#include <xtl.h>
@@ -49,17 +85,29 @@ int Engine::initEngine(CfgLoader* cfgLoader){
 		//XSetThreadProcessor(currrentThread, CPU_THREAD);
 
 		if (_stricmp(Constant::getAppExecutable().c_str(), "default.xex") == 0) {
-			/* 240p Dream: menu principal siempre en 640x480 (480i legible) */
-			video_width = 640;
-			video_height = 480;
-			SDL_XBOX_SetCrtSuperResWidth(640);
-			SDL_XBOX_SetBeaconInfo(1, 0);
+			if (g_start_osd) {
+				/* v3.1: Arcade OSD como proceso propio a 640x240.  Asi el
+				 * plugin saca raster 240p real y el OSD se ve igual que en
+				 * un juego, sin cambiar el modo del menu a media sesion. */
+				video_width = 640;
+				video_height = 240;
+				SDL_XBOX_SetCrtSuperResWidth(640);
+				SDL_XBOX_SetBeaconInfo(0, 1);
+			} else {
+				/* 240p Dream: menu principal siempre en 640x480 (480i legible) */
+				video_width = 640;
+				video_height = 480;
+				SDL_XBOX_SetCrtSuperResWidth(640);
+				SDL_XBOX_SetBeaconInfo(1, 0);
+			}
 		} else {
 			/* 240p Dream: TODOS los nucleos (incluidos mgba, bluemsx, stella2014, scummvm)
 			 * salen siempre en backbuffer fisico 640x240 (100% compatible con t240.xex sin cambios),
 			 * aplicando la resolucion horizontal D3D elegida (640/1280/1920/2560/256/320 x 240). */
-			static const int kSuperResWidths[6] = { 640, 1280, 1920, 2560, 256, 320 };
+			static const int kSuperResWidths[10] = { 640, 1280, 1920, 2560, 256, 320, 2560, 640, 320, 256 };
 			int srIdx = cfgLoader->configMain[cfg::crtSuperRes].valueInt;
+			if (srIdx < 0 || srIdx > 9) srIdx = 3;
+			if (srIdx == 6) srIdx = cfgLoader->configMain[cfg::crt1to1].valueBool ? 3 : 0;
 			std::map<std::string, std::unique_ptr<cfg::t_emu_props> >::iterator itCoreRes =
 				cfgLoader->startupLibretroParams.find("dream_crt_super_res");
 			if (itCoreRes != cfgLoader->startupLibretroParams.end() && itCoreRes->second.get() != NULL) {
@@ -68,14 +116,33 @@ int Engine::initEngine(CfgLoader* cfgLoader){
 					srIdx = coreRes - 1;
 				}
 			}
-			if (srIdx < 0 || srIdx >= 6) srIdx = 3;
-			video_width = 640;
+			if (srIdx < 0 || srIdx > 9) srIdx = 3;
+			/* v3.1: true 1:1 wide raster. The selected 1280/1920/2560 width
+			 * becomes the real backbuffer, so t240.xex can scan it out without
+			 * the 640 downscale. Only for the wide values; 256/320/640 keep
+			 * the proven path. */
+			/* v3.1: true 1:1.  Every selectable width becomes the real
+			 * backbuffer: 256 / 320 / 640 / 1280 / 2560.  1920 is served by
+			 * 2560 because at 74.25 MHz it only fills 40.7% of the line. */
+			if (cfgLoader->configMain[cfg::crt1to1].valueBool) {
+				if (srIdx == 2) srIdx = 3;
+				video_width = kSuperResWidths[srIdx];
+				if (video_width < 256) video_width = 256;
+				if (video_width > 2560) video_width = 2560;
+				SDL_XBOX_SetWideHold(1);
+				SDL_XBOX_SetWideRequest(video_width);
+			} else {
+				video_width = 640;
+				SDL_XBOX_SetWideHold(0);
+				SDL_XBOX_SetWideRequest(0);
+			}
 			video_height = 240;
 			SDL_XBOX_SetCrtSuperResWidth(kSuperResWidths[srIdx]);
 			SDL_XBOX_SetBeaconInfo(0, 1);
 		}
 		SDL_XBOX_SetScreenResolution(video_width, video_height);
 		SDL_XBOX_GetScreenResolution(&video_width, &video_height);
+		/* v3.1: sin Arcade OSD no se aplica ninguna geometria guardada. */
 	#endif
 
 	/* AUDIO va aqui explicitamente porque el dispositivo se abre en el arranque
@@ -125,6 +192,18 @@ int Engine::initEngine(CfgLoader* cfgLoader){
 #endif
 
 	gameScreen = SDL_SetVideoMode(video_width, video_height, video_bpp, video_flags);
+
+	/* v3.1: if the wide 1:1 backbuffer could not be created (EDRAM or device
+	 * limits), fall back to the proven 640x240 path instead of failing. */
+	if (!gameScreen && video_width > 640){
+		LOG_ERROR("Wide backbuffer %dx%d failed, falling back to 640x240\n", video_width, video_height);
+		video_width = 640;
+		#ifdef _XBOX
+		SDL_XBOX_SetScreenResolution(640, 240);
+		SDL_XBOX_GetScreenResolution(&video_width, &video_height);
+		#endif
+		gameScreen = SDL_SetVideoMode(video_width, video_height, video_bpp, video_flags);
+	}
 
 	if (!gameScreen){
 		LOG_ERROR("Error SDL_SetVideoMode: %s\n", SDL_GetError());

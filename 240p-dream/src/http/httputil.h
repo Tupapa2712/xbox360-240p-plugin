@@ -105,6 +105,8 @@ class CurlClient {
 		}
 
 	private:
+		NETWORK_STATUS initOnceInternal();
+		bool ensureNetInit();
 		std::string cookie;
 		std::map<std::string, std::string> customHeaders;
 		long sslVersion;

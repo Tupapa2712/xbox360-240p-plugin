@@ -187,6 +187,9 @@ class GameMenu : public Engine{
 	static void onScrapNameEntered(const std::string& text, void* userData);
 		void showScrapProcess(ListMenu &listMenu);
 	void drawPS2Background();
+	void drawNovaBackground();
+	void drawOsdPattern();
+	void drawOsdScreen();
 		void loadGameAchievements(unzippedFileInfo& unzipped);
 		void showAchievementMessage(const std::string &line1Str, const std::string &line2Str, const std::string &line3Str, SDL_Surface *badge);
 		void clearOverlay();
@@ -305,6 +308,23 @@ class GameMenu : public Engine{
 		void drawSelectedKey(TTF_Font* font, t_keyboard& keyb, int row, int col);
 		void drawKeyboard(TTF_Font* font, t_keyboard& keyb);
 		void drawFilters(ListMenu &listMenu);
+		struct InfoBarUnit {
+			int first;
+			int last;
+			int width;
+		};
+		struct InfoBarLayout {
+			std::vector<int> radius, labelW, descW;
+			std::vector<std::string> desc;
+			std::vector<InfoBarUnit> units;
+			int total;
+		};
+		InfoBarLayout layoutInfoBar(TTF_Font *fontSmall, TTF_Font *fontDesc, int gapA, int gapB, int gapMerge);
+		bool planInfoRows(const InfoBarLayout &layout, int availW, int gapB, int &outRows, int &outSplit);
+		void drawInfoRow(SDL_Surface *dst, int dstX, int dstY, int usableW, int rowH,
+		                 const InfoBarLayout &layout, int firstUnit, int lastUnit,
+		                 int gapA, int gapB, int gapMerge,
+		                 TTF_Font *fontSmall, TTF_Font *fontDesc, int descLine);
 		void drawInfoButtons(SDL_Rect &rect);
 		void drawTitle(ListMenu &listMenu, TTF_Font *fontBig);
 		void drawStatusBar(ListMenu &listMenu);

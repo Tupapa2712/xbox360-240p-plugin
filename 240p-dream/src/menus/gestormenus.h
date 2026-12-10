@@ -1,3 +1,4 @@
+#pragma once
 #define NOMINMAX
 #include <uiobjects/object.h>
 #include <io/cfgloader.h>
@@ -203,7 +204,7 @@ public:
 
     std::string ejecutar() override {
         if (callback != NULL) {
-            // Pasamos la dirección del string original (que es lo que almacena el puntero)
+            // Pasamos la direcciÃƒÆ’Ã‚Â³n del string original (que es lo que almacena el puntero)
             return callback(context, (void *)valor); 
         }
         return "";
@@ -216,7 +217,7 @@ public:
 	float *kb;         // KB recibidos; se muestran si no hay porcentaje
 	int *color;		   // Used to show different text colors
 
-	// El constructor recibe el string externo por referencia y guarda su dirección (&v)
+	// El constructor recibe el string externo por referencia y guarda su direcciÃƒÆ’Ã‚Â³n (&v)
     OpcionTxtAndDynProgressValue(std::string t, const std::string& v) 
         : OpcionTxtAndDynValue(t, v), progress(NULL), kb(NULL), color(NULL) {
 		tipo = OPC_SHOW_DYNTXT_PROG_VAL;
@@ -224,7 +225,7 @@ public:
 
     std::string ejecutar() override {
         if (callback != NULL) {
-            // Pasamos la dirección del string original (que es lo que almacena el puntero)
+            // Pasamos la direcciÃƒÆ’Ã‚Â³n del string original (que es lo que almacena el puntero)
             return callback(context, (void *)valor); 
         }
         return "";
@@ -687,7 +688,7 @@ public:
 	void setGameLoaded(std::string gn){
 		this->gameFaqsMenu.gameName = gn;
 	}
-	std::string trOrDefault(const std::string &key, const char *fallback);
+	static std::string trOrDefault(const std::string &key, const char *fallback);
 
 	Menu* menuGameFilter;
 	Menu* menuUpdaterBios;
@@ -781,6 +782,16 @@ public:
 	static std::string selectMidiModule(void* inst, void *index, void *values);
 	static std::string selectResolution(void* inst, void *index, void *values);
 	static std::string selectCrtSuperRes(void* inst, void *index, void *values);
+	static std::string selectUiTheme(void* inst, void *index, void *values);
+	static std::string writeDiagDump(void* inst, void *value);
+	static std::string requestWideMode(void* inst, void *value);
+	static std::string selectPllProfile(void* inst, void *index, void *values);
+	static std::string selectOsdValue(void* inst, void *index, void *values);
+	static std::string selectOsdResolution(void* inst, void *index, void *values);
+	static std::string setStickAsDpadAll(void* inst, void *value);
+	static std::string saveOsdFromMenu(void* inst, void *value);
+	static std::string selectOsdPattern(void* inst, void *value);
+	static std::string openOsd(void* inst, void *value);
 	static std::string selectCoreCrtSuperRes(void* inst, void *index, void *values);
 	static std::string selectLang(void* inst, void *index, void *values);
 	static std::string selectSync(void* inst, void *index, void *values);
@@ -817,3 +828,17 @@ public:
         return (instanciaGestor->*execfunc)(data);
     }
 };
+
+/* v3.1: Arcade-OSD test pattern flag (non-member helpers). */
+int  gestorOsdPattern(void);
+void gestorSetOsdPattern(int on);
+int *gestorOsdField(int i);
+void gestorOsdSyncIndices(void);
+void gestorOsdApply(void);
+void gestorOsdSave(void);
+void gestorOsdReset(void);
+int* gestorOsdResPtr(void);
+int  gestorOsdResCount(void);
+void gestorOsdMode(int idx, int *w, int *h);
+void gestorOsdEnter(void);
+void gestorOsdExit(void);

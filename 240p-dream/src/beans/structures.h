@@ -562,6 +562,10 @@ struct t_joy_mapper{
 	 * OpcionLista del menu de asignacion, de ahi que sea int y no un enum. */
 	int deadzoneIdx[MAX_PLAYERS];
 
+	/* 1 = el stick izquierdo actua como cruceta (juegos clasicos). Apagado
+	 * por defecto; se puede activar por mando y por core (.joy). */
+	bool stickAsDpad[MAX_PLAYERS];
+
 	t_joy_mapper(){
 		clear(sdlToHat, -1);
 		clear(sdlToAxis, -1);
@@ -575,6 +579,7 @@ struct t_joy_mapper{
 
 		for (int i = 0; i < MAX_PLAYERS; i++){
 			deadzoneIdx[i] = DEADZONE_DEFAULT_IDX;
+			stickAsDpad[i] = false;
 		}
 	}
 

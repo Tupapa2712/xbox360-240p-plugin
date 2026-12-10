@@ -9,7 +9,7 @@
 
 #include <io/fileio.h>
 
-#define MAX_FONTS 2
+#define MAX_FONTS 3
 
 enum TXT_JUSTIFY{JFY_LEFT, JFY_RIGHT, JFY_CENTER};
 
@@ -55,7 +55,7 @@ private:
 
 class Fonts{
     public:
-        typedef enum{ FONTBIG = 0, FONTSMALL } enumFonts;
+        typedef enum{ FONTBIG = 0, FONTSMALL, FONTMEDIUM } enumFonts;
         Fonts();
         ~Fonts();
 

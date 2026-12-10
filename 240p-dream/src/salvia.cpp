@@ -6,6 +6,10 @@
 #include <string>
 #include <map>
 #include <algorithm>
+#include <fstream>
+#include <cstdlib>
+#include <cstdio>
+#include <cctype>
 #include <zlib.h>
 
 #include <SDL.h>
@@ -145,6 +149,62 @@ static std::string g_currentRompath;
 bool g_currentCoreSupportsNoGame;
 
 bool g_start_from_exception = false;
+/* v3.1: default.xex relanzado con @OSD -> arranca como Arcade OSD (640x240). */
+int g_start_osd = 0;
+
+/* v3.1: deteccion de stealth server para avisar en el menu.  Leemos launch.ini
+ * y buscamos un plugin conocido.  Si hay stealth, el 240p (que parchea el
+ * kernel) puede hacer que la consola se apague al lanzar un juego. */
+bool g_stealthDetected = false;
+
+static bool iniHasStealth(const char *path) {
+	std::ifstream f(path);
+	if (!f.is_open()) return false;
+	std::string line;
+	while (std::getline(f, line)) {
+		/* Parsear la clave, no buscar subcadenas: una linea comentada
+		 * (;plugin2 = xbGuard.xex) o un slot vacio (plugin2 =) significa
+		 * DESACTIVADO y no debe disparar el aviso.  Vale cualquier slot
+		 * plugin1..plugin5, como hace el script Aurora Toggle. */
+		std::size_t a = line.find_first_not_of(" \t\r\n");
+		if (a == std::string::npos) continue;
+		std::size_t b = line.find_last_not_of(" \t\r\n");
+		std::string l = line.substr(a, b - a + 1);
+		if (l.empty() || l[0] == ';' || l[0] == '#') continue;
+		std::size_t eq = l.find('=');
+		if (eq == std::string::npos) continue;
+
+		std::string key = l.substr(0, eq);
+		std::size_t ka = key.find_first_not_of(" \t");
+		std::size_t kb = key.find_last_not_of(" \t");
+		if (ka == std::string::npos) continue;
+		key = key.substr(ka, kb - ka + 1);
+		for (std::size_t i = 0; i < key.size(); i++) key[i] = (char)tolower((unsigned char)key[i]);
+		if (key.compare(0, 6, "plugin") != 0 || key.size() != 7 ||
+		    key[6] < '1' || key[6] > '5') continue;
+
+		std::string val = l.substr(eq + 1);
+		std::size_t va = val.find_first_not_of(" \t");
+		std::size_t vb = val.find_last_not_of(" \t");
+		if (va == std::string::npos) continue;
+		val = val.substr(va, vb - va + 1);
+		if (val.empty() || val[0] == ';' || val[0] == '#') continue;
+		for (std::size_t i = 0; i < val.size(); i++) val[i] = (char)tolower((unsigned char)val[i]);
+
+		if (val.find("xbguard")  != std::string::npos) return true;
+		if (val.find("proto")    != std::string::npos) return true;
+		if (val.find("infinity") != std::string::npos) return true;
+		if (val.find("xbonline") != std::string::npos) return true;
+		if (val.find("honline")  != std::string::npos) return true;
+		if (val.find("ninja")    != std::string::npos) return true;
+		if (val.find("xbls")     != std::string::npos) return true;
+		if (val.find("stealth")  != std::string::npos) return true;
+		if (val.find("cipher")   != std::string::npos) return true;
+		if (val.find("xbnetwork") != std::string::npos) return true;
+		if (val.find("tethered")  != std::string::npos) return true;
+	}
+	return false;
+}
 static std::string g_excp_emulator_path;
 
 struct retro_core_variable {
@@ -2011,6 +2071,37 @@ int16_t retro_input_state(unsigned port, unsigned device, unsigned index, unsign
 	t_joy_state *inputs = &gameMenu->joystick->inputs;
 
 	if (device == RETRO_DEVICE_JOYPAD && !gameMenu->isOnscreenKeybEnabled()) {
+		/* v3.1: opcion "stick como cruceta" (juegos clasicos). Apagada por
+		 * defecto; se activa por mando/core desde Opciones > Entrada. */
+		/* Global OR per-controller OR fichero de opcion.  El fichero existe
+		 * porque la config general no siempre se habia guardado antes de
+		 * lanzar el core; asi el cambio llega al juego al instante. */
+		static int s_stickFile = -1;
+		static uint32_t s_stickFileCheck = 0;
+		const uint32_t stickNow = SDL_GetTicks();
+		if (s_stickFile < 0 || (stickNow - s_stickFileCheck) >= 1000u) {
+			std::ifstream sf((Constant::getAppDir() + "\\stickasdpad.ini").c_str());
+			int v = -1;
+			if (sf.is_open()) { sf >> v; }
+			s_stickFile = (v == 1) ? 1 : 0;
+			s_stickFileCheck = stickNow;
+		}
+		const bool stickAsDpad = inputs->mapperCore.stickAsDpad[port] ||
+		                        CfgLoader::configMain[cfg::stickAsDpad].valueBool ||
+		                        (s_stickFile == 1);
+		if (stickAsDpad &&
+		    (id == RETRO_DEVICE_ID_JOYPAD_LEFT  || id == RETRO_DEVICE_ID_JOYPAD_RIGHT ||
+		     id == RETRO_DEVICE_ID_JOYPAD_UP    || id == RETRO_DEVICE_ID_JOYPAD_DOWN)) {
+			const int dz = inputs->mapperCore.getDeadzone(port);
+			const int ax = inputs->g_analog_state[port][0];
+			const int ay = inputs->g_analog_state[port][1];
+			if ((id == RETRO_DEVICE_ID_JOYPAD_LEFT  && ax < -dz) ||
+			    (id == RETRO_DEVICE_ID_JOYPAD_RIGHT && ax >  dz) ||
+			    (id == RETRO_DEVICE_ID_JOYPAD_UP    && ay < -dz) ||
+			    (id == RETRO_DEVICE_ID_JOYPAD_DOWN  && ay >  dz)) {
+				return 1;
+			}
+		}
 		/* Habilitador de hotkeys. Solo cuenta en el puerto 0, que es el unico que
 		 * dispara hotkeys (Hotkeys::procesarHotkeys); el resto de puertos van tal
 		 * cual. Mientras esta pulsado, el resto del mando no llega al core. El
@@ -2674,6 +2765,189 @@ void closeGame(){
 /**
 *
 */
+/* v3.1: per-game 240p override.
+ *
+ * A text file next to the ROM, "<romfile>.240p", lets the user correct one
+ * game without rebuilding:
+ *
+ *   width=1280|1920|2560      (wide raster; 1920 is served by 2560)
+ *   onetoone=yes|no           (use the wide raster instead of downscaling)
+ *   pll=auto|54a|54b          (experimental 54 MHz candidates)
+ *   refresh=59.94             (overrides the core-reported fps)
+ *
+ * Example: "Sonic 2 (World).md.240p" -> width=1280 / onetoone=yes
+ */
+/* v3.1: pick the largest supported width that is an integer multiple of the
+ * core's native width (256->2560 10x, 320->2560 8x, 384->1920 5x, ...). */
+static int integerFillWidth(int native_w)
+{
+	static const int kCand[6] = { 256, 320, 640, 1280, 1920, 2560 };
+	int best = 0, i;
+	if (native_w <= 0) return 640;
+	for (i = 0; i < 6; i++) {
+		if (kCand[i] >= native_w && (kCand[i] % native_w) == 0) best = kCand[i];
+	}
+	if (best == 0) {
+		for (i = 0; i < 6; i++) if (kCand[i] >= native_w) { best = kCand[i]; break; }
+	}
+	return best ? best : 640;
+}
+
+/* v3.1: per-system defaults from 240p_db.ini (per-game .240p wins over this). */
+static void applySystem240pDb(const std::string& system)
+{
+#ifdef _XBOX
+	if (system.empty()) return;
+	std::ifstream f((Constant::getAppDir() + "\\240p_db.ini").c_str());
+	if (!f.is_open()) return;
+	std::string line;
+	bool inSection = false, found = false;
+	int width = 0, hsize = 100, hshift = 0, vshift = 0, vactive = 0, pll = -1;
+	double refresh = 0.0;
+
+	while (std::getline(f, line)) {
+		line = Constant::Trim(Constant::replaceAll(Constant::replaceAll(line, "\r", ""), "\n", ""));
+		if (line.empty() || line[0] == '#') continue;
+		if (line[0] == '[') {
+			const std::size_t end = line.find(']');
+			const std::string sec = (end != std::string::npos) ? line.substr(1, end - 1) : line.substr(1);
+			inSection = (sec == system);
+			if (inSection) found = true;
+			continue;
+		}
+		if (!inSection) continue;
+		const std::size_t eq = line.find('=');
+		if (eq == std::string::npos) continue;
+		std::string key = Constant::Trim(line.substr(0, eq));
+		std::string val = Constant::Trim(line.substr(eq + 1));
+		for (std::size_t i = 0; i < key.size(); i++) key[i] = (char)tolower((unsigned char)key[i]);
+		for (std::size_t i = 0; i < val.size(); i++)  val[i]  = (char)tolower((unsigned char)val[i]);
+		if (key == "width") width = atoi(val.c_str());
+		else if (key == "vertical" || key == "vactive") vactive = atoi(val.c_str());
+		else if (key == "hsize") hsize = atoi(val.c_str());
+		else if (key == "hshift") hshift = atoi(val.c_str());
+		else if (key == "vshift") vshift = atoi(val.c_str());
+		else if (key == "pll") pll = (val == "54a") ? 1 : (val == "54b") ? 2 : 0;
+		else if (key == "refresh") refresh = atof(val.c_str());
+	}
+	if (!found) return;
+
+	if (width >= 256 && width <= 2560) {
+		SDL_XBOX_SetCrtSuperResWidth(width);
+		if (width >= 1280) {
+			SDL_XBOX_SetWideHold(1);
+			SDL_XBOX_SetWideRequest(width);
+		}
+	}
+	if (vactive >= 200 && vactive <= 288) SDL_XBOX_SetVerticalLines(vactive);
+	SDL_XBOX_SetGeometry(hsize, hshift, vshift);
+	if (pll >= 0) SDL_XBOX_SetPllSel(pll);
+	if (refresh > 45.0 && refresh < 75.0) SDL_XBOX_SetBeaconRefresh((float)refresh);
+	LOG_INFO("240p DB: [%s] width=%d vactive=%d hsize=%d hshift=%d vshift=%d pll=%d\n",
+	         system.c_str(), width, vactive, hsize, hshift, vshift, pll);
+#else
+	(void)system;
+#endif
+}
+
+static void applyPerGame240pOverride(const std::string& rompath)
+{
+#ifdef _XBOX
+	dirutil dir;
+	const std::string file = rompath + ".240p";
+	if (!dir.fileExists(file.c_str())) return;
+
+	std::ifstream f(file.c_str());
+	if (!f.is_open()) return;
+
+	int width = 0;
+	int pll = -1;
+	int hsize = 100, hshift = 0, vshift = 0;
+	double refresh = 0.0;
+	bool one_to_one = false;
+	bool saw_any = false;
+	std::string line;
+
+	while (std::getline(f, line)) {
+		line = Constant::Trim(Constant::replaceAll(Constant::replaceAll(line, "\r", ""), "\n", ""));
+		if (line.empty() || line[0] == '#') continue;
+		const std::size_t eq = line.find('=');
+		if (eq == std::string::npos) continue;
+		std::string key = Constant::Trim(line.substr(0, eq));
+		std::string val = Constant::Trim(line.substr(eq + 1));
+		for (std::size_t i = 0; i < key.size(); i++) key[i] = (char)tolower((unsigned char)key[i]);
+		for (std::size_t i = 0; i < val.size(); i++)  val[i]  = (char)tolower((unsigned char)val[i]);
+		saw_any = true;
+
+		if (key == "width") {
+			width = atoi(val.c_str());
+			if (width != 640 && width != 1280 && width != 1920 && width != 2560) width = 0;
+		} else if (key == "onetoone" || key == "1to1") {
+			one_to_one = (val == "yes" || val == "1" || val == "true");
+		} else if (key == "pll") {
+			if (val == "54a" || val == "a") pll = 1;
+			else if (val == "54b" || val == "b") pll = 2;
+			else pll = 0;
+			SDL_XBOX_SetPllSel(pll);
+		} else if (key == "refresh") {
+			refresh = atof(val.c_str());
+			if (refresh > 45.0 && refresh < 75.0) SDL_XBOX_SetBeaconRefresh((float)refresh);
+		} else if (key == "vertical" || key == "vactive" || key == "lines") {
+			int lines = atoi(val.c_str());
+			if (lines >= 200 && lines <= 288) SDL_XBOX_SetVerticalLines(lines);
+		} else if (key == "hsize") {
+			hsize = atoi(val.c_str());
+		} else if (key == "hshift") {
+			hshift = atoi(val.c_str());
+		} else if (key == "vshift") {
+			vshift = atoi(val.c_str());
+		} else if (key == "modeline") {
+			/* "WxH,clock,htotal,hsync_start,hsync_end,vtotal_half_lines"
+			 * e.g. 320x240,13.5,858,340,403,524 */
+			int mw = 0, mh = 0, htot = 0, hs = 0, he = 0, vhl = 0;
+			double clk = 0.0;
+			if (sscanf(val.c_str(), "%dx%d,%lf,%d,%d,%d,%d",
+			           &mw, &mh, &clk, &htot, &hs, &he, &vhl) == 7) {
+				SDL_XBOX_SetManualModeline(mw, mh, (int)(clk * 100.0 + 0.5),
+				                           htot, hs, he, vhl);
+				if (mw > 0) {
+					SDL_XBOX_SetCrtSuperResWidth(mw);
+					SDL_XBOX_SetWideHold(1);
+					SDL_XBOX_SetWideRequest(mw);
+					width = mw;
+					one_to_one = true;
+					LOG_INFO("240p override: manual modeline %s\n", val.c_str());
+				}
+			}
+		}
+	}
+	if (!saw_any) return;
+
+	SDL_XBOX_SetGeometry(hsize, hshift, vshift);
+
+	if (width > 0) {
+		SDL_XBOX_SetCrtSuperResWidth(width);
+		if (width >= 1280) {
+			/* Wide per-game: persistent, no auto-revert. */
+			if (!one_to_one) one_to_one = true;
+			SDL_XBOX_SetWideHold(1);
+			SDL_XBOX_SetWideRequest(width);
+			LOG_INFO("240p override: %s -> wide %d (hold)\n", file.c_str(), width);
+		} else {
+			SDL_XBOX_SetWideRequest(0);
+			SDL_XBOX_SetWideHold(0);
+		}
+	}
+	if (one_to_one) {
+		SDL_XBOX_SetWideHold(1);
+	}
+	LOG_INFO("240p override applied: width=%d 1:1=%d pll=%d refresh=%.2f\n",
+	         width, one_to_one ? 1 : 0, pll, refresh);
+#else
+	(void)rompath;
+#endif
+}
+
 int launchGame(std::string rompath, bool tmpDelete){
 	dirutil dir;
 	// Reset de la rotacion antes de arrancar el core: si el nuevo core no llama
@@ -2780,7 +3054,13 @@ int launchGame(std::string rompath, bool tmpDelete){
 	/* SwitchRes automatico por juego: ancho nativo 1:1 (256/320) para los
 	 * nucleos de baja resolucion y la super-resolucion mas cercana para el
 	 * resto.  El override por nucleo (dream_crt_super_res) sigue mandando. */
-	if (CfgLoader::configMain[cfg::dreamSwitchRes].valueBool &&
+	/* v3.1: with true 1:1 output the backbuffer was fixed at 1280/1920/2560
+	 * by engine.cpp.  The per-game native-width auto must NOT shrink it back
+	 * to 256/320/640 or the wide raster would scan a tiny image. */
+	if (CfgLoader::configMain[cfg::crt1to1].valueBool) {
+		LOG_INFO("SwitchRes: 1:1 activo, se mantiene el ancho global %d\n",
+		         (int)av_info.geometry.base_width);
+	} else if (CfgLoader::configMain[cfg::dreamSwitchRes].valueBool &&
 	    _stricmp(Constant::getAppExecutable().c_str(), "default.xex") != 0) {
 		bool coreOverride = false;
 		int coreRes = 0;
@@ -2802,7 +3082,9 @@ int launchGame(std::string rompath, bool tmpDelete){
 		} else {
 			int nw = (int)av_info.geometry.base_width;
 			int chosen = 640;
-			if (nw > 0) {
+			if (CfgLoader::configMain[cfg::crtSuperRes].valueInt == 6) {
+				chosen = integerFillWidth(nw);
+			} else if (nw > 0) {
 				if      (nw <= 256)  chosen = 256;
 				else if (nw <= 320)  chosen = 320;
 				else if (nw <= 640)  chosen = 640;
@@ -2819,6 +3101,16 @@ int launchGame(std::string rompath, bool tmpDelete){
 	//Iniciando el contador de fps
 	gameMenu->sync->setCoreFps(av_info.timing.fps);
 #ifdef _XBOX
+	/* v3.1: exact refresh matching. t240.xex uses the core fps to pick the
+	 * vertical total (525 half-lines for 59.94, 524 for 60.05, 625 for 50). */
+	SDL_XBOX_SetBeaconRefresh((float)av_info.timing.fps);
+
+	/* v3.1: per-system DB defaults, then the per-game .240p override. */
+	if (gameMenu->getCfgLoader()->getCfgEmu() != NULL) {
+		applySystem240pDb(gameMenu->getCfgLoader()->getCfgEmu()->system);
+	}
+	applyPerGame240pOverride(rompath);
+
 	/* Marcar el beacon ANTES de decidir el panel: refresco50AlCargar puede
 	 * poner DREAM_CMD_288P (4) y no queremos que el AUTO de aqui lo pise. */
 	if (_stricmp(Constant::getAppExecutable().c_str(), "default.xex") != 0) {
@@ -3187,6 +3479,7 @@ static int __declspec(noinline) runGameLoop() {
 				case EMU_MENU_FILTER:
 				case EMU_MENU_IMAGE_VIEWER:
 				case EMU_MENU_GAME_ACTIONS:
+				case EMU_MENU_OSD:
 					updateMenuScreen(tileMap, gameMenu, *listMenu);
 					break;
 				case EMU_MENU_OVERLAY:
@@ -3236,6 +3529,10 @@ void initObjects(int argc, char *argv[]){
 		* D3D); la publicacion al backend de video ocurre en engine.cpp. */
 	ShaderRegistry::instance()->load();
 
+	g_stealthDetected = iniHasStealth("Hdd:\\launch.ini") || iniHasStealth("Hdd1:\\launch.ini") ||
+	                   iniHasStealth("Usb0:\\launch.ini") || iniHasStealth("game:\\launch.ini");
+	LOG_INFO("Stealth server detectado: %d", g_stealthDetected ? 1 : 0);
+
 	cfgLoader = new CfgLoader();
 
 	if (cfgLoader->isDebug()){
@@ -3248,6 +3545,14 @@ void initObjects(int argc, char *argv[]){
 	LOG_DEBUG("appdir: %s\n", Constant::getAppDir().c_str());
 	LOG_DEBUG("appexe: %s\n", Constant::getAppExecutable().c_str());
 	gameMenu = new GameMenu(cfgLoader);
+
+	/* v3.1: default global del stick como cruceta (los .joy lo sobrescriben). */
+	if (gameMenu->joystick) {
+		const bool stickDef = cfgLoader->configMain[cfg::stickAsDpad].valueBool;
+		for (int p = 0; p < MAX_PLAYERS; p++) {
+			gameMenu->joystick->inputs.mapperCore.stickAsDpad[p] = stickDef;
+		}
+	}
 
 	/* Dispositivo de audio: se abre AQUI, una sola vez, a tasa fija, y ya no se
 		* vuelve a abrir en toda la sesion (el ciclo SDL_OpenAudio/SDL_CloseAudio
@@ -3305,21 +3610,14 @@ void initObjects(int argc, char *argv[]){
 		gameMenu->clearOverlay();
 	}
 
+
 	ConfigEmu *emu = cfgLoader->getCfgEmu();
 	gameMenu->keyb->setKeyboardLayout(emu->keyboard_type, gameMenu->overlay->w, gameMenu->overlay->h);
 	gameMenu->statesSram.initSaveSystem();
-	CurlClient curlClient;
-	curlClient.init();
-
-	if (curlClient.getNetInitStat() == NET_NONE){
-		gameMenu->showLangSystemMessage("msg.network.none", 3000);
-	} else if (curlClient.getNetInitStat() == NET_ERROR_IP){
-		gameMenu->showLangSystemMessage("msg.network.noip", 3000);
-	} else if (curlClient.getNetInitStat() == NET_ERROR_WSA){
-		gameMenu->showLangSystemMessage("msg.network.wsa", 3000);
-	} else if (curlClient.getNetInitStat() == NET_ERROR_WINSOCK){
-		gameMenu->showLangSystemMessage("msg.network.winsock", 3000);
-	}
+	/* Network is initialized lazily by CurlClient on first use.
+	 * Touching XNet/Winsock during title startup can hang with some
+	 * DashLaunch/stealth stacks, before the menu even appears. */
+	LOG_INFO("Network: deferred until first use\\n");
 
 	//Estado inicial del fondo HLSL: el constructor fija EMU_MENU directo,
 	//saltandose setEmuStatus, asi que lo sincronizamos aqui una vez.

@@ -42,7 +42,11 @@ struct PadProfile {
 	/* Idem para 'dz=' (deadzone del mando), tambien posterior al formato. */
 	int  dz;
 	bool hasDz;
-	PadProfile(): joyTypeIdx(0), hasAnlg(false), dz(DEADZONE_DEFAULT_IDX), hasDz(false) {}
+	/* 'stick=' (stick como cruceta). Igual: sin la clave, default apagado. */
+	int  stick;
+	bool hasStick;
+	PadProfile(): joyTypeIdx(0), hasAnlg(false), dz(DEADZONE_DEFAULT_IDX), hasDz(false),
+	              stick(0), hasStick(false) {}
 };
 
 Joystick::Joystick(){
@@ -343,6 +347,7 @@ std::string Joystick::saveButtonsConfig(std::string ruta, bool hotkeysAndFronten
          * distinto umbral NO pueden compartir perfil, o al reusar el bloque uno
          * de los dos se quedaria con el umbral del otro. */
         signature += "|dz" + Constant::intToString(inputs.mapperCore.deadzoneIdx[p]);
+        signature += "|st" + Constant::intToString(inputs.mapperCore.stickAsDpad[p] ? 1 : 0);
 
 		if (!hotkeysAndFrontend)
 			/* Era 'signature += inputs.joyTypeIdx[p]', o sea operator+=(char): metia
@@ -415,6 +420,8 @@ std::string Joystick::saveButtonsConfig(std::string ruta, bool hotkeysAndFronten
              * queda el default (ver 'hasDz' en loadButtonsRetro). */
             fileConfigJoystick.push_back("dz=" + Constant::intToString(inputs.mapperCore.deadzoneIdx[p]));
 
+
+			fileConfigJoystick.push_back("stick=" + Constant::intToString(inputs.mapperCore.stickAsDpad[p] ? 1 : 0));
 			//El tipo de dispositivo si depende del core, asi que solo va en los .joy.
 			//"anal=" (el viejo axisAsPad) ya no se escribe: ahora cada direccion de
 			//stick lleva su destino en anlg=. Se sigue leyendo por compatibilidad.
@@ -580,6 +587,10 @@ bool Joystick::loadButtonsRetro(std::string ruta) {
 					profiles[currentProfileName].dz = Constant::strToTipo<int>(line.substr(3));
 					profiles[currentProfileName].hasDz = true;
 				}
+				else if (line.find("stick=") == 0) {
+					profiles[currentProfileName].stick = Constant::strToTipo<int>(line.substr(6));
+					profiles[currentProfileName].hasStick = true;
+				}
             }
         } else if (currentSection == "[RETROPAD]") {
             // Formato: player0_name=Xbox Controller
@@ -707,6 +718,9 @@ bool Joystick::loadButtonsRetro(std::string ruta) {
 			 * valor que tenia la constante global. */
 			if (pf.hasDz) {
 				inputs.mapperCore.setDeadzoneIdx(p, pf.dz);
+			}
+			if (pf.hasStick) {
+				inputs.mapperCore.stickAsDpad[p] = (pf.stick != 0);
 			}
 			inputs.names[p] = elegido;
 			//First assign the joystick type...

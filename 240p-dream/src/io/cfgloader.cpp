@@ -195,7 +195,7 @@ void CfgLoader::initMainConfig(){
 										"\n#1 = General MIDI"
 										"\n#2 = Roland MT-32 / LA (translates MT-32 programs to GM)";
 
-	configMain[cfg::animBG] = cfg::t_cfg_props("animBG", (int)6); /* PS2 verde */
+	configMain[cfg::animBG] = cfg::t_cfg_props("animBG", (int)7); /* Nova 240p */
 	configMain[cfg::animBG].desc = "#Set the frontend background" 
 								"\n#Moving tiles        0"
 								"\n#Images              1"
@@ -203,7 +203,8 @@ void CfgLoader::initMainConfig(){
 								"\n#Purple drop hlsl    3"
 								"\n#Wormholes hlsl      4"
 								"\n#none                5"
-								"\n#PS2 green           6";
+								"\n#PS2 green           6"
+								"\n#Nova 240p           7";
 
 	configMain[cfg::apikeytgdb] = cfg::t_cfg_props("apikey.tgdb", "");
 	configMain[cfg::apikeytgdb].desc = "#Api key for thegamesdb";
@@ -284,6 +285,26 @@ void CfgLoader::initMainConfig(){
 
 	configMain[cfg::crtSuperRes] = cfg::t_cfg_props("crtSuperRes", (int)3);
 	configMain[cfg::crtSuperRes].desc = "#240p Dream CRT Horizontal Resolution (0=640x240, 1=1280x240, 2=1920x240, 3=2560x240, 4=256x240, 5=320x240)";
+
+	configMain[cfg::stickAsDpad] = cfg::t_cfg_props("stickAsDpad", (bool)false);
+configMain[cfg::stickAsDpad].desc = "#Left stick acts as the D-pad in classic games (default: off). Can be changed per controller/core in Input options";
+
+configMain[cfg::uiTheme] = cfg::t_cfg_props("uiTheme", (int)0);
+	configMain[cfg::uiTheme].desc = "#Visual UI theme (0=Xbox Green, 1=Nova 240p)";
+
+	/* v3.1: real 1:1 wide raster. When enabled, the core runs with a
+	 * 1280/1920/2560 x 240 backbuffer and t240.xex programs the matching
+	 * CRT timing instead of downscaling to 640. Requires a restart. */
+	configMain[cfg::crt1to1] = cfg::t_cfg_props("crt1to1", (bool)false);
+	configMain[cfg::crt1to1].desc = "#240p Dream true wide raster (1:1). Uses the selected CRT width as the real backbuffer instead of downscaling to 640 (Restart required)";
+
+	configMain[cfg::crtMonitor] = cfg::t_cfg_props("crtMonitor", (int)0);
+	configMain[cfg::crtMonitor].desc = "#CRT monitor preset used by the 240p Sync engine"
+									"\n#NTSC TV          0"
+									"\n#PAL TV           1"
+									"\n#Generic 15 kHz   2"
+									"\n#Arcade 15 kHz    3"
+									"\n#Arcade 15 kHz EX 4";
 
 	configMain[cfg::dreamPal288] = cfg::t_cfg_props("dreamPal288", (bool)true);
 	configMain[cfg::dreamPal288].desc = "#Xbox 360 only. On PAL games (49-51 fps) output a true 288p raster at 50 Hz"
@@ -388,6 +409,11 @@ void CfgLoader::loadMainConfig(){
 	emulators.push_back(std::move(salviaConfig));
 
 	resolveShaderModes();
+
+	/* v3.1: apply the saved UI colour theme after the .cfg has been read. */
+	configMain[cfg::uiTheme].valueBool = false;
+	configMain[cfg::uiTheme].valueInt = 0;
+	Constant::applyUiTheme(0);
 }
 
 /* Traduce el nombre de preset guardado en la configuracion al indice vivo que

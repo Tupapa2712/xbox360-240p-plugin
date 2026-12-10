@@ -384,6 +384,56 @@ int procesarAccionesMenu(ListMenu &listMenu){
 int processInputs(GameMenu*& gameMenu, ListMenu &listMenu, bool generalConfig){
 	int res = 1;
 
+	/* v3.1: dedicated Arcade-OSD page (own navigation). */
+	if (gameMenu->getEmuStatus() == EMU_MENU_OSD) {
+		/* Bombear el mando es obligatorio: el estado OSD volvia antes de
+		 * procesar los eventos y la cruceta nunca llegaba. */
+		gameMenu->joystick->pollKeys(gameMenu->getEmuStatus());
+
+		int *cur = gestorOsdField(5);
+		int idx = *cur;
+		if (idx < 0 || idx > 5) idx = 0;
+		if (gameMenu->joystick->inputs.getAnyTap(0, JOY_BUTTON_UP))   idx = (idx + 5) % 6;
+		if (gameMenu->joystick->inputs.getAnyTap(0, JOY_BUTTON_DOWN)) idx = (idx + 1) % 6;
+		*cur = idx;
+
+		const bool left  = gameMenu->joystick->inputs.getAnyTap(0, JOY_BUTTON_LEFT);
+		const bool right = gameMenu->joystick->inputs.getAnyTap(0, JOY_BUTTON_RIGHT);
+		if (left || right) {
+			const int dir = right ? 1 : -1;
+			if (idx == 0) {
+				int *r = gestorOsdResPtr();
+				const int n = gestorOsdResCount();
+				if (n > 0) {
+					*r = (*r + (dir > 0 ? 1 : n - 1)) % n;
+					gestorOsdApply();
+				}
+			} else if (idx == 5) {
+				int *p = gestorOsdField(4);
+				*p = (*p) ? 0 : 1;
+				gestorOsdApply();
+			} else {
+				int *f = gestorOsdField(idx - 1);
+				if (idx == 4) {
+					static const int kVA[5] = { 0, 224, 240, 256, 288 };
+					int p = 0, i;
+					for (i = 0; i < 5; i++) if (kVA[i] == *f) p = i;
+					p = (p + (dir > 0 ? 1 : 4)) % 5;
+					*f = kVA[p];
+				} else {
+					*f += dir;
+				}
+				gestorOsdApply();
+			}
+		}
+		if (gameMenu->joystick->inputs.getBtnTap(0, JOY_BUTTON_X)) gestorOsdReset();
+		if (gameMenu->joystick->inputs.getBtnTap(0, JOY_BUTTON_A)) gestorOsdSave();
+		if (gameMenu->joystick->inputs.getBtnTap(0, JOY_BUTTON_B)) {
+			gestorOsdExit();
+			gameMenu->setEmuStatus(gameMenu->getLastStatus());
+		}
+		return 1;
+	}
 	if (gameMenu->configMenus->getStatus() == POLLING_INPUTS){
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
@@ -569,13 +619,27 @@ int processInputs(GameMenu*& gameMenu, ListMenu &listMenu, bool generalConfig){
  */
 void updateMenuScreen(TileMap*& tileMap, GameMenu*& gameMenu, ListMenu &listMenu){
 	static uint32_t lastTime = SDL_GetTicks();
+
+	/* v3.1: volcado CRTC/ANA cada 5 s (el plugin lo publica en el beacon).
+	 * Se reescribe para que el fichero refleje el ultimo estado tambien
+	 * despues de salir de un juego. */
+	{
+		static uint32_t lastDiag = 0;
+		const uint32_t nowDiag = SDL_GetTicks();
+		if (lastDiag == 0 || (nowDiag - lastDiag) >= 5000u) {
+			SDL_XBOX_WriteDiag();
+			lastDiag = nowDiag;
+		}
+	}
 	cfg::t_cfg_props* cfg = gameMenu->getCfgLoader()->configMain;
 	ConfigEmu *emu = gameMenu->getCfgLoader()->getCfgEmu();
 
 	ANIM_BACKGROUNDS bgType = static_cast<ANIM_BACKGROUNDS>(gameMenu->getCfgLoader()->configMain[cfg::animBG].valueInt);
 
 	if (processInputs(gameMenu, listMenu, emu->generalConfig) == 1 && gameMenu->getEmuStatus() != EMU_STARTED){
-		if (gameMenu->getEmuStatus() == EMU_MENU_GAME_ACTIONS){
+		if (gameMenu->getEmuStatus() == EMU_MENU_OSD){
+			gameMenu->drawOsdScreen();
+		} else if (gameMenu->getEmuStatus() == EMU_MENU_GAME_ACTIONS){
 			// El dialogo usa una foto estatica del menu: no se redibuja la lista
 			// ni el fondo animado mientras esta abierto.
 			gameMenu->drawGameActions(listMenu);
@@ -583,6 +647,8 @@ void updateMenuScreen(TileMap*& tileMap, GameMenu*& gameMenu, ListMenu &listMenu
 			//Draw the background
 			if ((gameMenu->getEmuStatus() == EMU_MENU || gameMenu->getEmuStatus() == EMU_MENU_FILTER) && bgType == BG_PS2){
 				gameMenu->drawPS2Background();
+			} else if ((gameMenu->getEmuStatus() == EMU_MENU || gameMenu->getEmuStatus() == EMU_MENU_FILTER) && bgType == BG_NOVA){
+				gameMenu->drawNovaBackground();
 			} else if (listMenu.animateBkg && bgType >= BG_HLSL && bgType < BG_NONE){
 				//El flag del fondo HLSL es estado retenido (se fija en setEmuStatus/
 				//arranque/callback del menu); aqui solo limpiamos el overlay para

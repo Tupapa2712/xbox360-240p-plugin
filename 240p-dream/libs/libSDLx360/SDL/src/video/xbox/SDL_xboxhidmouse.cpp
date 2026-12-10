@@ -33,6 +33,8 @@
 #include <xtl.h>
 #include <stdint.h>
 
+extern "C" LONG NTAPI XexGetModuleHandle(LPCSTR moduleName, PHANDLE hand);
+
 /* =====================================================================
    Contrato compartido con el plugin.
    MANTENER EN SINCRONIA con plugins/hidmouse/HidMouseShared.h
@@ -96,7 +98,9 @@ static int             g_hasExt = 0;   /* el plugin publica deltas por raton */
  * imposible un falso positivo. */
 static HidMouseShared* LocateShared(void)
 {
-	volatile const uint32_t* p = (const uint32_t*)HIDMOUSE_PLUGIN_BASE;
+	HANDLE hMod = NULL;
+	if (XexGetModuleHandle("hidmouse.xex", &hMod) < 0 || hMod == NULL) return 0;
+	volatile const uint32_t* p = (const uint32_t*)hMod;
 	const uint32_t words = HIDMOUSE_SCAN_BYTES / 4u;
 	uint32_t i;
 

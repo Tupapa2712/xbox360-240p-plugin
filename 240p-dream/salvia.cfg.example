@@ -84,7 +84,7 @@ integerScale=yes
 #Purple drop hlsl    3
 #Wormholes hlsl      4
 #none                5
-animBG=3
+animBG=7
 #Menu music volume, in 10% steps
 #0 = mute ... 10 = 100%
 musicVolume=7
@@ -158,6 +158,12 @@ refresh50Hz=1
 smoothFonts=yes
 #240p Dream CRT Horizontal Resolution (0=640x240, 1=1280x240, 2=1920x240, 3=2560x240, 4=256x240, 5=320x240)
 crtSuperRes=3
+#Visual UI theme (0=Xbox Green, 1=Nova 240p)
+uiTheme=1
+#Raster ancho 1:1 real (1280/1920/2560 x 240, reiniciar)
+crt1to1=no
+#Perfil de monitor CRT (0=NTSC, 1=PAL, 2=Generico 15, 3=Arcade 15, 4=Arcade 15 EX)
+crtMonitor=0
 #Enable Rumble Pak vibration for Nintendo 64
 rumbleN64=yes
 #Enable DualShock vibration for PlayStation 1

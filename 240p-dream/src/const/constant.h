@@ -39,12 +39,24 @@ static int video_height = 720;
 	extern "C" {
 		void SDL_XBOX_SetBeaconInfo(int is_menu, int in_game);
 		void SDL_XBOX_SetBeaconCmd(unsigned int cmd);
+		void SDL_XBOX_SetBeaconRefresh(float fps);
+		void SDL_XBOX_SetPllSel(int sel);
+		void SDL_XBOX_SetWideHold(int hold);
+		void SDL_XBOX_SetWideRequest(int width);
+		void SDL_XBOX_SetVerticalLines(int lines);
+		void SDL_XBOX_SetGeometry(int hsize_pct, int hshift, int vshift);
+		void SDL_XBOX_SetManualModeline(int width, int height, int clock_x100,
+		                                int htotal, int hsync_s, int hsync_e, int vtotal_hl);
+		void SDL_XBOX_ClearManualModeline(void);
 		void SDL_XBOX_GetPluginStatus(unsigned int *plugin_ver, unsigned int *plugin_mode);
 		int  SDL_XBOX_IsT240Loaded(void);
 		void SDL_XBOX_SetCrtSuperResWidth(int super_w);
+		void SDL_XBOX_RequestWide240(int width);
 		int  SDL_XBOX_GetCrtSuperResWidth(void);
 		int  SDL_XBOX_SetPalBackBuffer(int enable);
 		int  SDL_XBOX_GetBackBufferHeight(void);
+		int  SDL_XBOX_SetOsdMode(int enable);
+		void SDL_XBOX_WriteDiag(void);
 		void SDL_XBOX_SetPal240Mode(int enable);
 	}
 #elif defined(WIN)
@@ -128,7 +140,8 @@ enum status_emu
 	EMU_MENU_OVERLAY,
 	EMU_MENU_FILTER,
 	EMU_MENU_IMAGE_VIEWER,
-	EMU_MENU_GAME_ACTIONS
+	EMU_MENU_GAME_ACTIONS,
+	EMU_MENU_OSD
 };
 
 
@@ -521,6 +534,12 @@ class Constant{
         static volatile uint32_t totalTicks;
 
 		static svColor colors[clTotalColors];
+
+		/* 240p Dream v3.1: UI themes. 0 = Xbox Green (original),
+		 * 1 = Nova 240p (new full layout).  Safe to call at any time. */
+		static void applyUiTheme(int theme);
+		/* Read by the menu/list renderers to switch layout, not only colour. */
+		static int uiThemeMode;
 
 		static std::string getAppDir(){ 
             return appDir; 

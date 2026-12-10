@@ -1,7 +1,43 @@
 ================================================================================
- 240p DREAM v3.0 - USER GUIDE
- 240p native on Xbox 360 + t240.xex v3.0
+ 240p DREAM v3.1 - USER GUIDE
+ 240p native on Xbox 360 + t240.xex v3.1
 ================================================================================
+
+WHAT'S NEW IN 3.1
+-----------------
+- New 240p Sync timing engine: computes real CRT timings for 240p, 288p and
+  480i from the monitor range and the clocks the Xbox 360 already generates.
+- New CRT monitor presets in Options > Video: NTSC, PAL, Generic 15 kHz,
+  Arcade 15 kHz, Arcade 15 kHz EX and a custom range.
+- Real 288p PAL at 50 Hz, with 240p @ 50 Hz as fallback. New CRT resolutions:
+  640x288, 320x288 and 256x288.
+- Per-game geometry: real height (224/240/256/288), horizontal size, H/V
+  shift, optional manual modeline and forced clock.
+- Stick as D-pad: global and per-controller option for classic games.
+- All 33 cores rebuilt with the final frontend: Xbox Green theme, corrected
+  bottom info bar, GBA at its real aspect ratio and the new menus.
+- Complete translations for all 16 languages.
+- Stealth status always visible: "Stealth Server: OFF" in green or
+  "Stealth Server: ON" in red. When it is on, the menu recommends
+  Aurora Toggle xbGuard.
+- UI safe area: the bottom button bar measures its labels before drawing and
+  splits into two rows when they do not fit, with smaller buttons, wider
+  spacing and a 28 px CRT-safe margin, so no language is cut off on the right.
+- Pixel-perfect handhelds: GBA (and other <=160-line cores) use integer
+  scaling with the correct physical aspect ratio. GBA is shown at 480x160
+  (2x horizontal, 1x vertical), centred with black borders.
+- Everything from 3.0 is still here: automatic resolution, real PAL 288p,
+  scraping, per-game options, Inter font and easy overwrite updates.
+
+REMOVED AFTER TESTING ON REAL HARDWARE
+--------------------------------------
+- True 1:1 wide output (1280/1920/2560): the raster synchronised, but the
+  Xbox 360 15 kHz encoder samples only 640 pixels per line, so wider rasters
+  are compressed or aliased. The option was removed; 640/320/256 and 288p
+  output are real.
+- Arcade OSD (calibration screen): tested and removed. Geometry is adjusted
+  in the normal video options.
+- Nova 240p theme: removed. v3.1 keeps the single Xbox Green palette.
 
 WHAT IS THIS?
 -------------
@@ -78,7 +114,16 @@ IMPORTANT: STEALTH
 Disable your stealth plugin in launch.ini before opening it or the console
 will shut down.
 
-t240.xex v3.0 still works with stealth for native Xbox 360 and XBLA games.
+The menu shows the current state: "Stealth Server: OFF" in green or
+"Stealth Server: ON" in red. When it is on, it recommends
+Aurora Toggle xbGuard.
+
+Aurora Toggle xbGuard v2 disables and restores the server from Aurora:
+https://github.com/Tupapa2712/Aurora-Toggle-xbGuard
+It finds the server in any plugin1..plugin5 slot, keeps all other plugins
+and restores the exact same slot when you enable it again.
+
+t240.xex v3.1 still works with stealth for native Xbox 360 and XBLA games.
 
 TROUBLESHOOTING
 ---------------

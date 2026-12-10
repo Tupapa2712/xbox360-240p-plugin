@@ -1,5 +1,11 @@
 #include "constant.h"
 
+#ifdef _XBOX
+/* Implemented by libSDLx360.  Declared here instead of pulling the private
+ * SDL_xboxvideo.h into every translation unit. */
+extern "C" SDL_Surface* SDL_XBOX_GetOverlay(void);
+#endif
+
 std::string Constant::appDir;
 std::string Constant::appExecutable;
 char Constant::tempFileSep[2];
@@ -29,6 +35,86 @@ svColor Constant::colors[clTotalColors] = {
 	{{205, 245, 220}, 255},		//clAskText
 	{{70, 255, 140}, 255}		//clHighligtOption
 }; 
+
+/* ------------------------------------------------------------------ */
+/* 240p Dream v3.1 UI themes                                          */
+/*                                                                    */
+/* Theme 0 keeps the original green Xbox palette untouched.  Theme 1  */
+/* is "Nova 240p": deep space blue, electric cyan and warm amber, with */
+/* a different menu layout (glass panels, header, rounded selection). */
+/* The derived color/colorRaw fields are refreshed too, so filled      */
+/* rectangles and circles change live.                                */
+/* ------------------------------------------------------------------ */
+
+int Constant::uiThemeMode = 1;
+
+static SDL_Color g_defaultUiColors[clTotalColors];
+static bool      g_defaultUiSaved = false;
+
+static const SDL_Color g_novaColors[clTotalColors] = {
+	{4, 6, 12, 0},       //clBackground
+	{0, 0, 0, 0},        //clBlack
+	{244, 248, 255, 0},  //clWhite
+	{255, 196, 64, 255}, //clYellow
+	{255, 92, 108, 0},   //clRed
+	{0, 200, 255, 255},  //clBlue
+	{8, 11, 20, 0},      //clBkgMenuDarker
+	{14, 18, 32, 0},     //clBkgMenu
+	{26, 34, 54, 255},   //clBkgMenuLighter
+	{4, 6, 12, 0xFF},    //clBG
+	{0, 200, 255, 255},  //clBorder
+	{30, 40, 62, 255},   //clMenuBars
+	{170, 188, 214, 255},//clTxtNavBar
+	{92, 106, 130, 255}, //clDarkGray
+	{0, 220, 180, 255},  //clSwitchEnabled
+	{48, 56, 74, 255},   //clSwitchDisabled
+	{12, 48, 66, 255},   //clPaleBlue
+	{15, 20, 34, 255},   //clAskTitle
+	{9, 12, 22, 255},    //clAskBg
+	{0, 200, 255, 255},  //clAskLine
+	{236, 242, 252, 255},//clAskText
+	{255, 196, 64, 255}  //clHighligtOption
+};
+
+void Constant::applyUiTheme(int theme)
+{
+	int i;
+
+	if (!g_defaultUiSaved) {
+		for (i = 0; i < clTotalColors; i++) {
+			g_defaultUiColors[i] = colors[i].sdlColor;
+		}
+		g_defaultUiSaved = true;
+	}
+
+	uiThemeMode = (theme == 1) ? 1 : 0;
+	for (i = 0; i < clTotalColors; i++) {
+		colors[i].sdlColor = (uiThemeMode == 1) ? g_novaColors[i]
+		                                        : g_defaultUiColors[i];
+	}
+
+	/* Engine::initColors() already maps the palette when the frontend
+	 * starts.  When the theme changes live from the menu we have to refresh
+	 * the mapped values ourselves or filled widgets keep the old colours. */
+	SDL_Surface *surface = SDL_GetVideoSurface();
+#ifdef _XBOX
+	/* Menus are drawn on the 32-bit overlay, not on the 16-bit game page. */
+	if (surface) surface = SDL_XBOX_GetOverlay();
+#endif
+	if (surface && surface->format) {
+		for (i = 0; i < clTotalColors; i++) {
+			colors[i].color = SDL_MapRGBA(surface->format,
+			                              colors[i].sdlColor.r,
+			                              colors[i].sdlColor.g,
+			                              colors[i].sdlColor.b, 0xFF);
+		}
+	}
+	for (i = 0; i < clTotalColors; i++) {
+		colors[i].colorRaw = (colors[i].sdlColor.r << 24) |
+		                     (colors[i].sdlColor.g << 16) |
+		                     (colors[i].sdlColor.b << 8) | 0xFF;
+	}
+}
 
 const int LIGHTGUN_SIZES[LIGHTGUN_SIZES_COUNT] = {100, 80, 60, 40};
 const int LIGHTGUN_THICKNESS[LIGHTGUN_THICKNESS_COUNT] = {1, 3, 5, 7};

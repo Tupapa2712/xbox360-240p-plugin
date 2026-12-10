@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/2a124da0-f82b-4b8a-9a4d-d925871a84e4" alt="240p Dream v3.0 by tupapa2712" width="760" />
+  <img src="https://github.com/user-attachments/assets/2a124da0-f82b-4b8a-9a4d-d925871a84e4" alt="240p Dream v3.1 by tupapa2712" width="760" />
 </p>
 
-<h1 align="center">Xbox 360 Native 240p — <code>t240.xex</code> v3.0 &amp; 240p Dream v3.0</h1>
+<h1 align="center">Xbox 360 Native 240p — <code>t240.xex</code> v3.1 &amp; 240p Dream v3.1</h1>
 
 <p align="center">
   <strong>True 240p on a CRT, with automatic resolution, a new interface and working scraping.</strong><br/>
@@ -11,7 +11,31 @@
 
 ---
 
-## Three things in v3.0
+## What's new in v3.1
+
+- **New `240p Sync` timing engine.** A portable, original modeline calculator (no SwitchRes code) that works out the real horizontal and vertical timings for 240p, 288p and 480i from the monitor range and the clocks the Xbox 360 already generates.
+- **Monitor presets:** NTSC, PAL, Generic 15 kHz, Arcade 15 kHz, Arcade 15 kHz EX and a custom CRT range.
+- **Real 288p PAL at 50 Hz**, with 240p @ 50 Hz as fallback. New CRT resolutions: `640x288`, `320x288` and `256x288`.
+- **Per-game geometry:** real height (224/240/256/288), horizontal size %, H/V shift, optional manual modeline and forced clock.
+- **Stick as D-pad:** global and per-controller option for classic games, saved to `stickasdpad.ini` so the core process receives it.
+- **All 33 cores rebuilt** with the final frontend: Xbox Green theme, corrected bottom info bar, GBA at its real aspect ratio, and the new menus.
+- **Complete translations** for all 16 languages.
+- **Stealth status always visible:** the menu shows `Stealth Server: OFF` in green or `Stealth Server: ON` in red. When it is on, it also recommends **Aurora Toggle xbGuard**, the companion script that disables and restores the server from Aurora without opening DashLaunch. Detection reads the real `plugin1`…`plugin5` values, ignoring commented or empty slots.
+- **UI safe area:** the bottom button bar measures its labels before drawing and splits into two rows when they do not fit, with smaller buttons, wider spacing and a 28 px CRT-safe margin, so no language is cut off on the right.
+- **Pixel-perfect handhelds:** GBA (and other ≤160-line cores) now use integer scaling with the correct physical aspect ratio instead of being stretched to the full 640-pixel width. GBA is shown at 480x160 (2x horizontal, 1x vertical), centred with black borders.
+- **Cleaner menus** and a single Xbox Green palette.
+
+### Removed after testing on real hardware
+
+- **True 1:1 wide output (`1280x240` / `1920x240` / `2560x240`).** It was implemented and the raster synchronised, but the Xbox 360 15 kHz encoder samples only 640 pixels per line, so wider rasters are compressed or aliased. It cannot work in SD; the option was removed. `640x240`, `320x240`, `256x240` and 288p are real.
+- **Arcade OSD** (dedicated calibration screen/pattern) was tested and removed: it was unreliable and unnecessary. Geometry lives in the normal video options.
+- **Nova 240p theme** was removed from the list. v3.1 keeps the single Xbox Green palette that v3.0 used.
+
+Technical design, the host-side video-path simulator and the validation plan: [`docs/240P_SYNC.md`](docs/240P_SYNC.md). The simulator (`tools/x360_sim.c`) models the HANA PLL + Xenos CRTC + 15 kHz CRT so the timing chain can be tested without booting the console.
+
+---
+
+## What came in v3.0
 
 ### 1. Automatic CRT resolution + real PAL
 
@@ -19,14 +43,14 @@
 - This is an Xbox 360-specific automatic selector, **not Antonio Giner's SwitchRes library**: no `switchres.ini`, monitor profiles, per-game database or arbitrary modelines.
 - NTSC games use **240p**.
 - PAL-timed games (~50 fps) can use **real 288p at 50 Hz** when the TV/console setup supports 50 Hz; otherwise it falls back to **240p @ 50 Hz**.
-- `t240.xex` v3.0 handles the PAL raster conversion.
+- `t240.xex` v3.1 handles the PAL raster conversion.
 - No manual per-game setup needed.
 
 ### 2. New interface and style
 
 - New **Inter SemiBold** font: crisp text at **480i** and **240p**, with ellipsis so long names never run off-screen.
 - Smoother sliding selection and faster menus.
-- New green **Xbox** theme: option **6** in **Options → Video → Background**. The original themes **0–5** are still there.
+- Single green **Xbox** palette and background 6. The 3.0 build had no theme selector; v3.1 keeps that same look.
 
 ### 3. Scraping + native settings + easy updates
 
@@ -38,7 +62,13 @@
 - **Native-fidelity defaults** for PS1, N64, SNES, Genesis, NES, GB/GBA, Atari and MSX. Every option stays editable in **Core Options**.
 - **Updating is easy:** just download the new version and overwrite the old folder.
 
-> **Important:** `240p Dream` is **NOT compatible with stealth servers for now**. Disable your stealth plugin in `launch.ini` before opening it, or the console will shut down. `t240.xex` v3.0 still works with stealth servers for **native Xbox 360 and XBLA games only**.
+> **Important:** `240p Dream` is **NOT compatible with stealth servers for now**. Disable your stealth plugin in `launch.ini` before opening it, or the console will shut down. `t240.xex` v3.1 still works with stealth servers for **native Xbox 360 and XBLA games only**.
+
+### Disable stealth without opening DashLaunch
+
+**[Aurora Toggle xbGuard](https://github.com/Tupapa2712/Aurora-Toggle-xbGuard)** is a companion Aurora script. v2 scans `[Plugins]` in `launch.ini`, detects the server in **any** slot (`plugin1`…`plugin5`), disables it for 240p/offline use and restores exactly the same slot and path later. It preserves all other plugins and adjusts `liveblock`, `livestrong`, `fakelive` and `sockpatch`.
+
+The 240p Dream menu shows the current state: **Stealth Server: OFF** in green, or **Stealth Server: ON** in red with a reminder to use Aurora Toggle xbGuard.
 
 ---
 
@@ -83,7 +113,7 @@ Just download the new version and overwrite the old one. **Your ROMs, BIOS, save
 
 ---
 
-## Official SHA-256 checksums (v3.0)
+## Official SHA-256 checksums (v3.0, previous release)
 
 | File | Size | SHA-256 |
 |---|---|---|

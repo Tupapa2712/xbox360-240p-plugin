@@ -480,6 +480,11 @@ static int g_overlay_overscan_y = 0;
 /** Especifica la resolucion de pantalla que puede ser configurada*/
 static int g_screen_resolution = 0;
 
+/* v3.1: true 1:1 output needs arbitrary 15 kHz backbuffer sizes (256..1024
+ * wide).  The custom mode and its accessor live after `vid_modes`. */
+static SDL_Rect g_custom_mode = {0, 0, 0, 0};
+static int      g_custom_valid = 0;
+
 /* Filtro de muestreo actual del s0 segun el efecto activo (LINEAR/POINT).
  * Lo mantiene XBOX_SetSampler0Filter cuando XBOX_SelectEffect lo decide.
  * XBOX_DrawOverlay lee este valor para restaurar el filtro despues de
@@ -652,7 +657,8 @@ const static SDL_Rect
 	RECT_640x240 = {0,0,640,240},
 	RECT_320x240 = {0,0,320,240},
 	RECT_1280x240 = {0,0,1280,240},
-	RECT_1920x240 = {0,0,1920,240};
+	RECT_1920x240 = {0,0,1920,240},
+	RECT_2560x240 = {0,0,2560,240};
 
 const static SDL_Rect * const vid_modes[] = {
 	&RECT_1280x720,
@@ -664,8 +670,17 @@ const static SDL_Rect * const vid_modes[] = {
 	&RECT_320x240,
 	&RECT_1280x240,
 	&RECT_1920x240,
+	&RECT_2560x240,
 	NULL
 };
+
+static const SDL_Rect *xbox_current_mode(void) {
+	if (g_custom_valid && g_custom_mode.w > 0 && g_custom_mode.h > 0)
+		return &g_custom_mode;
+	if (g_screen_resolution >= 0 && vid_modes[g_screen_resolution] != NULL)
+		return vid_modes[g_screen_resolution];
+	return vid_modes[0];
+}
 
 /* ==== 240p Dream Live Bidirectional IPC ('S240' v3) ==== */
 typedef struct _SALVIA_240P_BEACON {
@@ -678,9 +693,88 @@ typedef struct _SALVIA_240P_BEACON {
 	DWORD cmd;         /* 0=auto, 1=force 240p, 2=force 480i, 3=poweroff */
 	DWORD plugin_ver;  /* written by t240.xex */
 	DWORD plugin_mode; /* written by t240.xex */
+	DWORD wide_req;    /* v3.1: requested wide raster (1280/1920/2560) */
+	DWORD refresh_x100;/* v3.1: core fps * 100 for exact refresh matching */
+	DWORD pll_sel;     /* v3.1: 0 auto, 1/2 = 54 MHz candidates */
+	DWORD wide_hold;   /* v3.1: 1 = per-game override, no auto-revert */
+	DWORD vactive;     /* v3.1: real active lines (0 = 240/288) */
+	DWORD hsize_pct;   /* v3.1: horizontal zoom % (100 = native) */
+	DWORD hshift;      /* v3.1: horizontal shift in pixels */
+	DWORD vshift;      /* v3.1: vertical shift in lines */
+	DWORD ml_valid;    /* v3.1: manual modeline present */
+	DWORD ml_clock_x100; /* v3.1: manual pixel clock * 100 */
+	DWORD ml_htotal;   /* v3.1: manual H total */
+	DWORD ml_hsync_s;  /* v3.1: manual hsync start */
+	DWORD ml_hsync_e;  /* v3.1: manual hsync end */
+	DWORD ml_vtotal_hl;/* v3.1: manual vertical total in half-lines */
+	DWORD diag6000, diag6004, diag6008, diag600C;
+	DWORD diag6010, diag6014, diag6018, diag6030, diagHana;
+	DWORD ana[16];
 } SALVIA_240P_BEACON;
 
-volatile SALVIA_240P_BEACON g_salvia240_beacon = { 0x53323430u, 3u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
+/* Version 4 adds the wide/geometry/modeline fields.  Old cores (v3, 9 DWORDs)
+ * must keep working: the plugin only reads the extended fields when v4. */
+volatile SALVIA_240P_BEACON g_salvia240_beacon = { 0x53323430u, 6u };
+
+void SDL_XBOX_SetBeaconRefresh(float fps) {
+	if (fps > 0.0f && fps < 200.0f) {
+		g_salvia240_beacon.refresh_x100 = (DWORD)(fps * 100.0f + 0.5f);
+	}
+}
+
+void SDL_XBOX_SetPllSel(int sel) {
+	if (sel < 0 || sel > 2) sel = 0;
+	g_salvia240_beacon.pll_sel = (DWORD)sel;
+}
+
+void SDL_XBOX_SetWideHold(int hold) {
+	g_salvia240_beacon.wide_hold = (hold != 0) ? 1u : 0u;
+}
+
+void SDL_XBOX_SetWideRequest(int width) {
+	if (width < 0) width = 0;
+	g_salvia240_beacon.wide_req = (DWORD)width;
+	if (width == 0) g_salvia240_beacon.wide_hold = 0u;
+}
+
+void SDL_XBOX_SetVerticalLines(int lines) {
+	if (lines < 200 || lines > 288) lines = 0;
+	g_salvia240_beacon.vactive = (DWORD)lines;
+}
+
+void SDL_XBOX_SetManualModeline(int width, int height, int clock_x100,
+                                int htotal, int hsync_s, int hsync_e, int vtotal_hl) {
+	if (width < 256 || width > 2560) return;
+	if (height != 240 && height != 288) return;
+	if (clock_x100 < 1300 || clock_x100 > 7600) return;
+	if (htotal <= width + 8 || htotal > 8192) return;
+	if (hsync_s < width || hsync_e <= hsync_s || hsync_e > htotal) return;
+	if (vtotal_hl < height * 2 + 2) return;
+	g_salvia240_beacon.ml_clock_x100 = (DWORD)clock_x100;
+	g_salvia240_beacon.ml_htotal     = (DWORD)htotal;
+	g_salvia240_beacon.ml_hsync_s    = (DWORD)hsync_s;
+	g_salvia240_beacon.ml_hsync_e    = (DWORD)hsync_e;
+	g_salvia240_beacon.ml_vtotal_hl  = (DWORD)vtotal_hl;
+	g_salvia240_beacon.ml_valid      = 1u;
+}
+
+void SDL_XBOX_ClearManualModeline(void) {
+	g_salvia240_beacon.ml_valid = 0u;
+}
+
+void SDL_XBOX_SetGeometry(int hsize_pct, int hshift, int vshift) {
+	if (hsize_pct < 80 || hsize_pct > 115) hsize_pct = 100;
+	g_salvia240_beacon.hsize_pct = (DWORD)hsize_pct;
+	g_salvia240_beacon.hshift    = (DWORD)hshift;
+	g_salvia240_beacon.vshift    = (DWORD)vshift;
+}
+
+/* v3.1: ask t240.xex to switch the real CRT raster to a wide 240p mode.
+ * The plugin auto-reverts after 10 s unless the user presses A. */
+void SDL_XBOX_RequestWide240(int width) {
+	g_salvia240_beacon.wide_req = (DWORD)width;
+	g_salvia240_beacon.cmd = 6u; /* DREAM_CMD_WIDE */
+}
 
 void SDL_XBOX_SetBeaconInfo(int is_menu, int in_game) {
 	g_salvia240_beacon.is_menu = (DWORD)is_menu;
@@ -800,9 +894,10 @@ int XBOX_VideoInit(_THIS, SDL_PixelFormat *vformat)
 
     ZeroMemory(&D3D_PP, sizeof(D3D_PP));
 
-	if (vid_modes[g_screen_resolution] != NULL) {
-		D3D_PP.BackBufferWidth = vid_modes[g_screen_resolution]->w;
-		D3D_PP.BackBufferHeight = vid_modes[g_screen_resolution]->h;
+	{
+		const SDL_Rect *cur = xbox_current_mode();
+		D3D_PP.BackBufferWidth = cur->w;
+		D3D_PP.BackBufferHeight = cur->h;
 	}
 
     D3D_PP.BackBufferFormat = D3DFMT_X8R8G8B8;
@@ -1037,9 +1132,27 @@ static void XBOX_UpdateVertexBuffer(int tex_w, int tex_h, float aspect_ratio)
 		 *  - Si el nucleo entrega <= 240 lineas (SNES/NES/Genesis/PS1 1x/N64 1x):
 		 *    Y estrictamente 1:1 (cero escalado vertical) y X llenando el 4:3 completo.
 		 *  - Si el nucleo entrega > 240 lineas (ej. N64/PS1 a resolucion interna 2x 640x480):
-		 *    escala limpiamente a 240 lineas manteniendo la salida fisica 240p intacta. */
-		display_w = bbw;
-		display_h = (tex_h <= (int)bbh) ? (float)tex_h : bbh;
+		 *    escala limpiamente a 240 lineas manteniendo la salida fisica 240p intacta.
+		 *
+		 *  Excepcion: consolas portatiles (GBA/GB/NGP/WS/Lynx usan <=160 lineas).
+		 *  Estirarlas a los 640 px del raster las deforma a ~16:9.  El raster
+		 *  640x240 es 4:3, asi que cada pixel es el doble de alto que de ancho:
+		 *  para que 240x160 (3:2) se vea 3:2 hay que dibujarlo a 480x160
+		 *  (2x en horizontal, 1x en vertical).  Escala entera, nitida y sin
+		 *  estiramiento; queda centrado con bordes negros. */
+		if (tex_h <= 160 && aspect_ratio > 0.0f) {
+			const float raster_ratio = bbw / bbh;
+			const float pixel_ratio = aspect_ratio * raster_ratio * 0.75f;
+			int scale_h = (int)floor(bbh / (float)tex_h);
+			if (scale_h < 1) scale_h = 1;
+			display_h = (float)(tex_h * scale_h);
+			display_w = (float)floor(display_h * pixel_ratio + 0.5f);
+			if (display_w > bbw) display_w = bbw;
+			if (display_w < 1.0f) display_w = (float)tex_w;
+		} else {
+			display_w = bbw;
+			display_h = (tex_h <= (int)bbh) ? (float)tex_h : bbh;
+		}
 	} else if (g_display_fullscreen) {
 		/* Scale to fill screen maintaining aspect ratio */
 		float bb_ratio = bbw / bbh;
@@ -1404,16 +1517,28 @@ void SDL_XBOX_SetScreenResolution(int w, int h) {
 	}
 	for (i = 0; vid_modes[i] != NULL; i++) {
 		if (vid_modes[i]->w == w && vid_modes[i]->h == h) {
+			g_custom_valid = 0;
 			g_screen_resolution = i;
 			return;
 		}
 	}
+	/* v3.1: accept any 15 kHz raster as a custom mode (true 1:1 output). */
+	if (w >= 256 && w <= 2560 && (h == 240 || h == 288)) {
+		g_custom_mode.w = (Sint16)w;
+		g_custom_mode.h = (Sint16)h;
+		g_custom_mode.x = 0;
+		g_custom_mode.y = 0;
+		g_custom_valid = 1;
+		g_screen_resolution = -1;
+		return;
+	}
 	/* No esta en la allow-list -> 1280x720 (indice 0). */
+	g_custom_valid = 0;
 	g_screen_resolution = 0;
 }
 
 void SDL_XBOX_GetScreenResolution(int *w, int *h) {
-	const SDL_Rect *m = vid_modes[g_screen_resolution >= 0 ? g_screen_resolution : 0];
+	const SDL_Rect *m = xbox_current_mode();
 	if (w) *w = m->w;
 	if (h) *h = m->h;
 }
@@ -1628,13 +1753,71 @@ int SDL_XBOX_SetPalBackBuffer(int enable)
 		g_salvia240_beacon.height = h;
 		return 1;
 	}
-	/* El modo PAL 288p solo tiene sentido con el ancho fisico de 640. */
-	if (h == 288u && (int)D3D_PP.BackBufferWidth != 640) return 0;
+	/* v3.1: 288 lines are valid for any real 256..2560 wide backbuffer. */
+	if (h == 288u && (int)D3D_PP.BackBufferWidth < 256) return 0;
 
 	D3D_PP.BackBufferHeight = h;
 	g_salvia240_beacon.height = h;
 	XBOX_ResetDevice(0, 0);
 	return (D3D_PP.BackBufferHeight == h) ? 1 : 0;
+}
+
+/* v3.1: standalone Arcade OSD.  Switches the launcher between 640x480 (menu)
+ * and 640x240 (OSD raster) without touching the kernel mode. */
+int SDL_XBOX_SetOsdMode(int enable)
+{
+	UINT h = enable ? 240u : 480u;
+	if (!D3D_Device) return 0;
+	if (D3D_PP.BackBufferHeight == h && D3D_PP.BackBufferWidth == 640u) {
+		g_salvia240_beacon.height = h;
+		return 1;
+	}
+	D3D_PP.BackBufferWidth = 640;
+	D3D_PP.BackBufferHeight = h;
+	g_salvia240_beacon.width = 640;
+	g_salvia240_beacon.height = h;
+	if (enable) {
+		g_custom_mode.w = 640; g_custom_mode.h = (Sint16)h;
+		g_custom_mode.x = 0; g_custom_mode.y = 0;
+		g_custom_valid = 1;
+		g_screen_resolution = -1;
+	} else {
+		int i;
+		g_custom_valid = 0;
+		g_screen_resolution = 4; /* RECT_640x480 in vid_modes */
+		for (i = 0; vid_modes[i] != NULL; i++) {
+			if (vid_modes[i]->w == 640 && vid_modes[i]->h == 480) { g_screen_resolution = i; break; }
+		}
+	}
+	XBOX_ResetDevice(0, 0);
+	return (D3D_PP.BackBufferHeight == h) ? 1 : 0;
+}
+
+/* v3.1: escribe el diagnostico CRTC que el plugin publica en el beacon. */
+void SDL_XBOX_WriteDiag(void)
+{
+	FILE *f = fopen("game:\\t240_diag.txt", "w");
+	if (!f) return;
+	fprintf(f, "t240 diag\n");
+	fprintf(f, "plugin_ver=%08X plugin_mode=%u\n",
+	        (unsigned)g_salvia240_beacon.plugin_ver, (unsigned)g_salvia240_beacon.plugin_mode);
+	fprintf(f, "6000=%08X 6004=%08X 6008=%08X 600C=%08X\n",
+	        (unsigned)g_salvia240_beacon.diag6000, (unsigned)g_salvia240_beacon.diag6004,
+	        (unsigned)g_salvia240_beacon.diag6008, (unsigned)g_salvia240_beacon.diag600C);
+	fprintf(f, "6010=%08X 6014=%08X 6018=%08X 6030=%08X hana=%08X\n",
+	        (unsigned)g_salvia240_beacon.diag6010, (unsigned)g_salvia240_beacon.diag6014,
+	        (unsigned)g_salvia240_beacon.diag6018, (unsigned)g_salvia240_beacon.diag6030,
+	        (unsigned)g_salvia240_beacon.diagHana);
+	{
+	int k;
+	static const char *nm[12] = { "0C","0D","D0","D1","D2","D3", "0C","0D","D0","D1","D2","D3" };
+	for (k = 0; k < 12; k++) {
+		if ((k % 6) == 0) fprintf(f, "%s=", (k == 0) ? "pll_sd  " : "pll_wide");
+		fprintf(f, "%s:%08X%s", nm[k], (unsigned)g_salvia240_beacon.ana[k], ((k % 6) == 5) ? "\n" : " ");
+	}
+}
+
+	fclose(f);
 }
 
 int SDL_XBOX_GetBackBufferHeight(void)

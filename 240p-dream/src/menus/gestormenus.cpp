@@ -1,8 +1,11 @@
 #include <algorithm> // Imprescindible para std::sort
 #include <math.h>
 #include <sstream>
+#include <fstream>
+#include <cstdio>
 
 #include <menus/gestormenus.h>
+#include <menus/gamemenu.h>
 #include <audio/musicplayer.h>   /* g_music: volumen de la musica en caliente */
 #include <audio/midisynth.h>     /* applyMidiSoundfont: sintetizador MIDI desde el menu */
 #include <const/constant.h>
@@ -17,6 +20,7 @@
 #include <http/httputil.h>
 #include <http/achievements.h>
 #include <so/soutils.h>
+#include <so/launcher.h>
 #include <cheats/cheatmanager.h>
 #include <video/HLSLBackground.h>
 #include <http/scrapper.h>
@@ -24,6 +28,194 @@
 #include <unzip/sevenzip.h>
 
 #include <http/pugixml.hpp>
+
+/* v3.1: experimental 54 MHz PLL selection (0 auto, 1/2 candidates). */
+static int g_crtPllSel = 0;
+
+/* v3.1: Arcade-OSD-style geometry, live and persisted per width. */
+static int g_osdHSize    = 100;
+static int g_osdHShift   = 0;
+static int g_osdVShift   = 0;
+static int g_osdVActive  = 0;
+static bool g_osdPattern = false;
+static int g_osdWidth    = 0;
+static int g_osdHSizeIdx = 4;   /* 100% */
+static int g_osdHShiftIdx= 8;   /* 0 px  */
+static int g_osdVShiftIdx= 8;   /* 0 ln  */
+static int g_osdVActiveIdx = 0; /* Auto  */
+
+static int g_osdCursor = 0;
+static int g_osdResIdx = 0;      /* indice en g_osdModes */
+static int g_osdStandalone = 0;  /* 1 = OSD independiente del launcher */
+
+/* Resoluciones reales del Arcade OSD (15 kHz). */
+static const struct { int w, h; } g_osdModes[] = {
+	{ 640, 240 }, { 640, 288 },
+	{ 512, 240 }, { 512, 288 },
+	{ 384, 240 }, { 384, 288 },
+	{ 320, 240 }, { 320, 288 },
+	{ 256, 240 }, { 256, 288 }
+};
+static const int g_osdModeCount = (int)(sizeof(g_osdModes) / sizeof(g_osdModes[0]));
+
+static void saveOsdConfig(void);
+
+int gestorOsdPattern(void) { return g_osdPattern ? 1 : 0; }
+void gestorSetOsdPattern(int on) { g_osdPattern = (on != 0); }
+
+/* Field accessors for the dedicated Arcade-OSD screen. */
+int *gestorOsdField(int i) {
+	switch (i) {
+	case 0: return &g_osdHSize;
+	case 1: return &g_osdHShift;
+	case 2: return &g_osdVShift;
+	case 3: return &g_osdVActive;
+	case 4: return (int *)&g_osdPattern;   /* bool, 0/1 */
+	case 5: return &g_osdCursor;
+	default: return &g_osdCursor;
+	}
+}
+
+void gestorOsdSyncIndices(void) {
+	g_osdHSizeIdx  = (g_osdHSize - 80) / 5;
+	g_osdHShiftIdx = (g_osdHShift + 16) / 2;
+	g_osdVShiftIdx = g_osdVShift + 8;
+	static const int kVA[5] = { 0, 224, 240, 256, 288 };
+	g_osdVActiveIdx = 0;
+	for (int i = 0; i < 5; i++) if (kVA[i] == g_osdVActive) g_osdVActiveIdx = i;
+}
+
+void gestorOsdApply(void) {
+	if (g_osdHSize < 80 || g_osdHSize > 115) g_osdHSize = 100;
+	if (g_osdHShift < -16) g_osdHShift = -16;
+	if (g_osdHShift > 16)  g_osdHShift = 16;
+	if (g_osdVShift < -8) g_osdVShift = -8;
+	if (g_osdVShift > 8)  g_osdVShift = 8;
+	if (g_osdVActive != 0 && g_osdVActive != 224 && g_osdVActive != 240 &&
+	    g_osdVActive != 256 && g_osdVActive != 288) g_osdVActive = 0;
+#ifdef _XBOX
+	SDL_XBOX_SetGeometry(g_osdHSize, g_osdHShift, g_osdVShift);
+	SDL_XBOX_SetVerticalLines(g_osdVActive);
+#endif
+	gestorOsdSyncIndices();
+
+	if (g_osdStandalone) {
+		const int ow = (g_osdResIdx >= 0 && g_osdResIdx < g_osdModeCount)
+		                   ? g_osdModes[g_osdResIdx].w : 640;
+		const int oh = (g_osdResIdx >= 0 && g_osdResIdx < g_osdModeCount)
+		                   ? g_osdModes[g_osdResIdx].h : 240;
+		/* 640 = raster 240p del kernel, el unico estable al 100%: el motor de
+		 * timing asume 13.5 MHz y la salida SD real es 12.27, asi que solo se
+		 * usa para las anchuras menores, que son las que se prueban. */
+		if (ow < 640) {
+			SDL_XBOX_SetWideHold(1);
+			SDL_XBOX_SetWideRequest(ow);
+		} else {
+			SDL_XBOX_SetWideRequest(0);
+			SDL_XBOX_SetWideHold(0);
+		}
+		SDL_XBOX_SetVerticalLines(oh == 288 ? 288 : 0);
+	}
+}
+
+void gestorOsdReset(void) {
+	g_osdHSize = 100; g_osdHShift = 0; g_osdVShift = 0; g_osdVActive = 0;
+	gestorOsdApply();
+}
+
+void gestorOsdSave(void) {
+	gestorOsdApply();
+	saveOsdConfig();
+}
+
+std::string GestorMenus::openOsd(void* inst, void *value) {
+	(void)inst; (void)value;
+	extern GameMenu *gameMenu;
+	extern int g_start_osd;
+	if (!gameMenu) return "";
+#ifdef _XBOX
+	/* v3.1: el OSD se abre como proceso propio a 640x240 (igual que un core).
+	 * Cambiar el modo a media sesion dejaba la pantalla en negro. */
+	{
+		Launcher launcher;
+		launcher.launchXboxWin(Constant::getAppDir() + Constant::getFileSep() + "default.xex", "@OSD");
+		return "";
+	}
+#else
+	g_osdCursor = 0;
+	g_osdStandalone = 1;
+	gestorOsdApply();
+	gameMenu->setEmuStatus(EMU_MENU_OSD);
+#endif
+	return "";
+}
+
+int* gestorOsdResPtr(void) { return &g_osdResIdx; }
+int  gestorOsdResCount(void) { return g_osdModeCount; }
+void gestorOsdMode(int idx, int *w, int *h) {
+	if (idx < 0 || idx >= g_osdModeCount) idx = 0;
+	if (w) *w = g_osdModes[idx].w;
+	if (h) *h = g_osdModes[idx].h;
+}
+
+void gestorOsdEnter(void) {
+	extern GameMenu *gameMenu;
+	if (!gameMenu) return;
+	g_osdCursor = 0;
+	g_osdStandalone = 1;
+#ifdef _XBOX
+	SDL_XBOX_SetOsdMode(1);
+#endif
+	gestorOsdApply();
+	gameMenu->setEmuStatus(EMU_MENU_OSD);
+}
+
+void gestorOsdExit(void) {
+	extern int g_start_osd;
+	if (!g_osdStandalone) return;
+#ifdef _XBOX
+	SDL_XBOX_SetWideRequest(0);
+	SDL_XBOX_SetWideHold(0);
+	SDL_XBOX_SetVerticalLines(0);
+	SDL_XBOX_SetBeaconCmd(2);
+	if (g_start_osd) {
+		/* Volver al menu normal.  Se pasa "@MENU" y no cadena vacia: el
+		 * LaunchData anterior ("@OSD") se conserva entre relanzamientos y
+		 * volvia a entrar en el OSD (parecia que no se podia salir). */
+		Launcher launcher;
+		g_osdStandalone = 0;
+		launcher.launchXboxWin(Constant::getAppDir() + Constant::getFileSep() + "default.xex", "@MENU");
+		extern GameMenu *gameMenu;
+		if (gameMenu) gameMenu->running = false;
+		return;
+	}
+	SDL_XBOX_SetOsdMode(0);
+#endif
+	g_osdStandalone = 0;
+}
+
+static void saveOsdConfig(void) {
+	int w = (g_osdResIdx >= 0 && g_osdResIdx < g_osdModeCount)
+	            ? g_osdModes[g_osdResIdx].w : 640;
+	std::ofstream f((Constant::getAppDir() + "\\240p_osd.ini").c_str(), std::ios::trunc);
+	if (!f.is_open()) return;
+	f << "width=" << w << "\nhsize=" << g_osdHSize
+	  << "\nhshift=" << g_osdHShift << "\nvshift=" << g_osdVShift
+	  << "\nvactive=" << g_osdVActive << "\npattern=" << (g_osdPattern ? 1 : 0) << "\n";
+}
+
+static void applyOsdValue(void) {
+	static const int kVA[5] = { 0, 224, 240, 256, 288 };
+	g_osdHSize   = 80 + 5 * g_osdHSizeIdx;
+	g_osdHShift  = -16 + 2 * g_osdHShiftIdx;
+	g_osdVShift  = -8 + g_osdVShiftIdx;
+	g_osdVActive = kVA[(g_osdVActiveIdx >= 0 && g_osdVActiveIdx < 5) ? g_osdVActiveIdx : 0];
+#ifdef _XBOX
+	SDL_XBOX_SetGeometry(g_osdHSize, g_osdHShift, g_osdVShift);
+	SDL_XBOX_SetVerticalLines(g_osdVActive);
+#endif
+	saveOsdConfig();
+}
 
 /* Implementadas en gamemenu.cpp: necesitan la clase GameMenu completa. */
 extern CfgLoader *cfgLoader;
@@ -813,6 +1005,15 @@ void GestorMenus::poblarMenuPad(Menu* menuEntrada, CfgLoader *refConfig, Joystic
 		&refConfig->configMain[cfg::rumbleN64].getBoolRef()));
 	menuEntrada->opciones.push_back(new OpcionBool("Rumble PS1 (DualShock)",
 		&refConfig->configMain[cfg::rumblePS1].getBoolRef()));
+
+	/* v3.1: stick izquierdo como cruceta, global (los .joy lo pueden sobrescribir). */
+	{
+		OpcionBool *stick = new OpcionBool("Stick as D-pad (all controllers)",
+			&refConfig->configMain[cfg::stickAsDpad].getBoolRef());
+		stick->callback = &GestorMenus::setStickAsDpadAll;
+		stick->context  = refConfig;
+		menuEntrada->opciones.push_back(stick);
+	}
 }
 
 /* Rellena rellenarVideoShaderStrings desde el registro de shaders. Idempotente y sin
@@ -845,31 +1046,48 @@ void GestorMenus::rellenarVideoShaderStrings(){
 
 void GestorMenus::poblarMenuVideo(Menu* menuVideo, CfgLoader *refConfig){
 	#ifdef _XBOX
-	/* 240p Dream: deteccion en tiempo real del plugin t240.xex en kernel */
-	{
-		const bool t240Active = (SDL_XBOX_IsT240Loaded() != 0);
-		menuVideo->opciones.push_back(new OpcionTxtAndValue(
-			"Plugin t240.xex",
-			t240Active ? "Activo (240p CRT listo)" : "NO DETECTADO (salida 480i)"));
-		if (!t240Active) {
-			menuVideo->opciones.push_back(new OpcionTxt(
-				"Aviso: Sin t240.xex saldra 480i en vez de 240p"));
-		}
-	}
-	/* 240p Dream CRT SwitchRes Horizontal Resolution (indices 0..3 preservados; 4=256x240, 5=320x240) */
+	/* 240p CRT resolution (global).  Simple list, nothing else needed. */
 	{
 		std::vector<std::string> superResList;
-		superResList.push_back("640x240 (1x)");
-		superResList.push_back("1280x240 (2x Super-Res)");
-		superResList.push_back("1920x240 (3x Super-Res)");
-		superResList.push_back("2560x240 (4x Super-Res)");
-		superResList.push_back("256x240 (Native 256)");
-		superResList.push_back("320x240 (Native 320)");
-		OpcionLista *listaSuperRes = new OpcionLista("240p CRT Resolution (Global)", superResList,
+		superResList.push_back(trOrDefault("menu.video.superres.640",  "640x240 (1x)"));
+		superResList.push_back(trOrDefault("menu.video.superres.1280", "1280x240 (2x)"));
+		superResList.push_back(trOrDefault("menu.video.superres.1920", "1920x240 (3x)"));
+		superResList.push_back(trOrDefault("menu.video.superres.2560", "2560x240 (4x)"));
+		superResList.push_back(trOrDefault("menu.video.superres.256",  "256x240 (native)"));
+		superResList.push_back(trOrDefault("menu.video.superres.320",  "320x240 (native)"));
+		superResList.push_back(trOrDefault("menu.video.superres.auto", "Auto"));
+		superResList.push_back("640x288 (PAL)");
+		superResList.push_back("320x288 (PAL)");
+		superResList.push_back("256x288 (PAL)");
+		OpcionLista *listaSuperRes = new OpcionLista(
+			trOrDefault("menu.video.superres", "240p CRT resolution"), superResList,
 			&refConfig->configMain[cfg::crtSuperRes].getIntRef());
 		listaSuperRes->callback = &GestorMenus::selectCrtSuperRes;
 		listaSuperRes->context  = refConfig;
 		menuVideo->opciones.push_back(listaSuperRes);
+	}
+
+	/* v3.1 final: la salida 1:1 ancha NO se ofrece. El codificador de 15 kHz
+	 * trabaja con una ventana de 640 muestras por linea y no puede sacar
+	 * 1280/2560 en 1:1; queda documentado y el ajuste se fuerza a 'no'. */
+
+	/* v3.1 final: el Arcade OSD se retira.  A 15 kHz solo existe el raster de
+	 * 640 muestras; no hay resoluciones ni geometria reales que probar. */
+	/* Only show the plugin warning when it is actually missing. */
+	if (!SDL_XBOX_IsT240Loaded()) {
+		menuVideo->opciones.push_back(new OpcionTxt(
+			trOrDefault("menu.video.t240.warn", "t240.xex is not loaded: the output will be 480i")));
+	}
+		/* v3.1: color theme (Xbox Green / RetroBat Dark). Applies live. */
+	{
+		std::vector<std::string> temas;
+		temas.push_back(trOrDefault("menu.video.theme.green", "Xbox Green"));
+		OpcionLista *listaTema = new OpcionLista(
+			trOrDefault("menu.video.theme", "UI colour theme"), temas,
+			&refConfig->configMain[cfg::uiTheme].getIntRef());
+		listaTema->callback = &GestorMenus::selectUiTheme;
+		listaTema->context  = refConfig;
+		menuVideo->opciones.push_back(listaTema);
 	}
 	/* Panel a 50 Hz para los juegos PAL (ver io/refresco50.h).  Se persiste el
 	 * indice, asi que el orden es el de REFRESH50_MODES.  Se aplica al cargar el
@@ -887,7 +1105,7 @@ void GestorMenus::poblarMenuVideo(Menu* menuVideo, CfgLoader *refConfig){
 		trOrDefault("menu.video.pal288", "PAL 288p real (50 Hz)"),
 		&refConfig->configMain[cfg::dreamPal288].getBoolRef()));
 	menuVideo->opciones.push_back(new OpcionBool(
-		trOrDefault("menu.video.switchres", "Auto CRT resolution (SwitchRes)"),
+		trOrDefault("menu.video.switchres", "Auto CRT resolution per game"),
 		&refConfig->configMain[cfg::dreamSwitchRes].getBoolRef()));
 	#endif
 	
@@ -1579,22 +1797,129 @@ std::string GestorMenus::selectResolution(void* inst, void *index, void *values)
 	return "";
 }
 
-std::string GestorMenus::selectCrtSuperRes(void* inst, void *index, void *values) {
-	(void)inst; (void)values;
+std::string GestorMenus::selectCrtSuperRes(void* inst, void *index, void *values) {	(void)inst; (void)values;
 	if (!index) return "";
 	const int idx = *static_cast<int*>(index);
 	#ifdef _XBOX
-	static const int kWidths[6] = { 640, 1280, 1920, 2560, 256, 320 };
+	static const int kWidths[10] = { 640, 1280, 1920, 2560, 256, 320, 0, 640, 320, 256 };
 	if (idx >= 0 && idx < 6) {
 		SDL_XBOX_SetCrtSuperResWidth(kWidths[idx]);
+	} else if (idx >= 7 && idx < 10) {
+		/* v3.1: resoluciones PAL 288p explicitas. */
+		SDL_XBOX_SetCrtSuperResWidth(kWidths[idx]);
+		CfgLoader::configMain[cfg::dreamPal288].valueBool = true;
 	}
 	if (!SDL_XBOX_IsT240Loaded()) {
-		return "Aviso: t240.xex no detectado. Saldra 480i en vez de 240p.";
+		return trOrDefault("menu.video.t240.warn", "Warning: without t240.xex the output is 480i instead of 240p");
 	}
 	#else
 	(void)idx;
 	#endif
 	return "";
+}
+std::string GestorMenus::selectUiTheme(void* inst, void *index, void *values) {
+	(void)inst; (void)values;
+	if (!index) return "";
+	Constant::applyUiTheme(*static_cast<int*>(index));
+	return "";
+}
+
+std::string GestorMenus::setStickAsDpadAll(void* inst, void *value) {
+	(void)value;
+	extern GameMenu *gameMenu;
+	CfgLoader* cfg = static_cast<CfgLoader*>(inst);
+	const bool on = cfg ? cfg->configMain[cfg::stickAsDpad].valueBool : false;
+	if (gameMenu) {
+		for (int p = 0; p < MAX_PLAYERS; p++) {
+			gameMenu->joystick->inputs.mapperCore.stickAsDpad[p] = on;
+		}
+	}
+	/* v3.1: fichero propio para que el cambio llegue YA al proceso del juego.
+	 * La config general no siempre se guardaba a disco antes de lanzar el
+	 * core, y por eso el stick "nunca funcionaba". */
+	{
+		std::ofstream f((Constant::getAppDir() + "\\stickasdpad.ini").c_str(), std::ios::trunc);
+		if (f.is_open()) f << (on ? 1 : 0) << "\n";
+	}
+	return "";
+}
+
+std::string GestorMenus::selectOsdResolution(void* inst, void *index, void *values) {
+	(void)inst; (void)values;
+	if (!index) return "";
+	const int idx = *static_cast<int*>(index);
+	static const int kWidths[7] = { 640, 1280, 1920, 2560, 256, 320, 2560 };
+	if (idx >= 0 && idx < 7) {
+#ifdef _XBOX
+		SDL_XBOX_SetCrtSuperResWidth(kWidths[idx]);
+#endif
+	}
+	return trOrDefault("menu.video.osd.res.hint", "Applied when the game is restarted");
+}
+
+std::string GestorMenus::saveOsdFromMenu(void* inst, void *value) {
+	(void)inst; (void)value;
+	gestorOsdSave();
+	return trOrDefault("menu.video.osd.saved", "Geometry saved");
+}
+
+std::string GestorMenus::selectOsdValue(void* inst, void *index, void *values) {
+	(void)index; (void)values; (void)inst;
+	applyOsdValue();
+	return "";
+}
+
+std::string GestorMenus::selectOsdPattern(void* inst, void *value) {
+	(void)inst; (void)value;
+	saveOsdConfig();
+#ifdef _XBOX
+	/* Nothing to send: the flag only controls the drawn test pattern. */
+#endif
+	return "";
+}
+
+std::string GestorMenus::selectPllProfile(void* inst, void *index, void *values) {
+	(void)inst; (void)values;
+	if (!index) return "";
+	g_crtPllSel = *static_cast<int*>(index);
+	#ifdef _XBOX
+	SDL_XBOX_SetPllSel(g_crtPllSel);
+	if (g_crtPllSel != 0) {
+		return trOrDefault("menu.video.pll.hint",
+			"54 MHz is experimental: test it, and press A to keep or power-cycle if the screen goes black.");
+	}
+	#else
+	(void)g_crtPllSel;
+	#endif
+	return "";
+}
+
+std::string GestorMenus::requestWideMode(void* inst, void *value) {
+	(void)inst;
+	if (!value) return "";
+	const std::string *w = static_cast<const std::string*>(value);
+	int width = atoi(w->c_str());
+	#ifdef _XBOX
+	if (!SDL_XBOX_IsT240Loaded())
+		return trOrDefault("menu.video.t240.warn", "Warning: without t240.xex the output is 480i instead of 240p");
+	if (width != 1280 && width != 1920 && width != 2560) width = 1280;
+	SDL_XBOX_SetPllSel(g_crtPllSel);
+	SDL_XBOX_RequestWide240(width);
+	return trOrDefault("menu.video.wide.sent", "Requested wide raster. Press A within 10 s to keep it.");
+	#else
+	return "";
+	#endif
+}
+
+std::string GestorMenus::writeDiagDump(void* inst, void *value) {
+	(void)inst; (void)value;
+	#ifdef _XBOX
+	SDL_XBOX_SetBeaconCmd(5);
+	return trOrDefault("menu.video.sync.dumpnow.done",
+	                   "Diagnostic requested: Hdd1:\\t240_diag.txt");
+	#else
+	return "";
+	#endif
 }
 
 std::string GestorMenus::selectCoreCrtSuperRes(void* inst, void *index, void *values) {
@@ -1602,7 +1927,7 @@ std::string GestorMenus::selectCoreCrtSuperRes(void* inst, void *index, void *va
 	if (!index) return "";
 	const int idx = *static_cast<int*>(index);
 	#ifdef _XBOX
-	static const int kWidths[6] = { 640, 1280, 1920, 2560, 256, 320 };
+	static const int kWidths[7] = { 640, 1280, 1920, 2560, 256, 320, 0 };
 	int effectiveIdx = 3;
 	if (idx >= 1 && idx <= 6) {
 		effectiveIdx = idx - 1;
@@ -1613,7 +1938,7 @@ std::string GestorMenus::selectCoreCrtSuperRes(void* inst, void *index, void *va
 	}
 	SDL_XBOX_SetCrtSuperResWidth(kWidths[effectiveIdx]);
 	if (!SDL_XBOX_IsT240Loaded()) {
-		return "Aviso: t240.xex no detectado. Saldra 480i en vez de 240p.";
+		return trOrDefault("menu.video.t240.warn", "Warning: without t240.xex the output is 480i instead of 240p");
 	}
 	#else
 	(void)inst; (void)idx;
@@ -1931,6 +2256,11 @@ void GestorMenus::addControlerOptions(Menu*& menu, int controlId, Joystick *joys
 			menuCoreOptions->opciones.push_back(new OpcionLista(controllerPad.current_desc, gamepads, &controllerPad.current_device_id));
 		}
 	}
+	if (controlId < MAX_PLAYERS){
+		menu->opciones.push_back(new OpcionBool("Stick as D-pad",
+			&joystick->inputs.mapperCore.stickAsDpad[controlId]));
+	}
+
 	/* Aqui estaba la opcion "Eje analogico como pad" (axisAsPad). Ya no existe: era
 	 * un interruptor global por jugador que solo sabia hacer "todos los ejes como
 	 * cruceta". Ahora cada una de las ocho direcciones de stick lleva su propio
@@ -3491,6 +3821,25 @@ void GestorMenus::draw(SDL_Surface *video_page){
 	drawAskMenu(video_page);
 	drawBordersMenuOverlay(video_page);
 
+	/* v3.1: el estado del stealth server tambien se ve en los menus de
+	 * opciones, no solo en la lista de juegos. */
+	extern bool g_stealthDetected;
+	{
+		TTF_Font *fontSmall = Fonts::getFont(Fonts::FONTSMALL);
+		const char *key = g_stealthDetected ? "menu.main.stealthon" : "menu.main.stealthoff";
+		std::string label = LanguageManager::instance()->get(key);
+		if (label.empty() || label == key || label == std::string("[") + key + "]")
+			label = g_stealthDetected ? "Stealth Server: ON" : "Stealth Server: OFF";
+
+		SDL_Color col;
+		if (g_stealthDetected){ col.r = 255; col.g = 60;  col.b = 60;  }
+		else                   { col.r = 70;  col.g = 225; col.b = 100; }
+		col.unused = 255;
+		int lw = 0, lh = 0;
+		Fonts::getSize(fontSmall, label, lw, lh);
+		Fonts::drawText(video_page, fontSmall, label.c_str(),
+			video_page->w - 24 - lw, (marginY - lh) / 2, col, 0);
+	}
 }
 
 void GestorMenus::drawBordersMenuOverlay(SDL_Surface *video_page) {
@@ -3757,8 +4106,19 @@ void GestorMenus::drawSelectionBox(int i, SDL_Surface *video_page, SDL_Color& li
         } else {
             lineTextColor = Constant::colors[clWhite].sdlColor;
         }
-		//Drawing the selection menu
-		rect(video_page, rectElem.x - 1, rectElem.y - 1, rectElem.x + rectElem.w, rectElem.y + rectElem.h, Constant::colors[clBkgMenu].sdlColor);
+		if (Constant::uiThemeMode == 1){
+			/* Nova: tarjeta redondeada + barra de acento cian y texto claro. */
+			roundedBoxRGBA(video_page, (Sint16)(rectElem.x - 3), (Sint16)(rectElem.y - 1),
+				(Sint16)(rectElem.x + rectElem.w + 3), (Sint16)(rectElem.y + rectElem.h - 1),
+				8, 0, 120, 195, 95);
+			boxRGBA(video_page, (Sint16)(rectElem.x - 3), (Sint16)(rectElem.y - 1),
+				(Sint16)(rectElem.x), (Sint16)(rectElem.y + rectElem.h - 1),
+				0, 200, 255, 235);
+			lineTextColor = Constant::colors[clWhite].sdlColor;
+		} else {
+			//Drawing the selection menu
+			rect(video_page, rectElem.x - 1, rectElem.y - 1, rectElem.x + rectElem.w, rectElem.y + rectElem.h, Constant::colors[clBkgMenu].sdlColor);
+		}
     } 
 }
 

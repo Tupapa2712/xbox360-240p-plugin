@@ -1,9 +1,17 @@
 #include <http/httputil.h>
 #include <stdarg.h>
 #include <io/dirutil.h>
+#include <string.h>
 
 static const char* USERAGENT = "Mozilla/5.0 (Windows NT 6.1; WOW64; rv:45.0) Gecko/20100101 Firefox/45.0";
 volatile long CurlClient::g_abortScrapping;
+
+/* Network is initialized lazily on first use, not at frontend startup.
+ * Some DashLaunch/stealth stacks hook XNet/Winsock; touching them during
+ * title startup can hang before the menu appears. 0=idle, 1=running, 2=done(ok). */
+static volatile long g_netInitState = 0;
+static NETWORK_STATUS g_netInitStatus = NET_ERROR_IP;
+static char g_netInitIpStr[64] = "";
 
 CurlClient::CurlClient(){
 	sslVersion = CURL_SSLVERSION_DEFAULT;
@@ -22,6 +30,33 @@ CurlClient::~CurlClient(){
 }
 
 NETWORK_STATUS CurlClient::init(){
+    for (;;) {
+        long state = InterlockedExchangeAdd(&g_netInitState, 0);
+        if (state == 2) {
+            netStat = g_netInitStatus;
+            if (g_netInitIpStr[0]) { strncpy(ipStr, g_netInitIpStr, sizeof(ipStr) - 1); ipStr[sizeof(ipStr) - 1] = '\0'; }
+            return netStat;
+        }
+        if (InterlockedCompareExchange(&g_netInitState, 1, 0) == 0) break;
+        while (InterlockedExchangeAdd(&g_netInitState, 0) == 1) Sleep(10);
+    }
+    netStat = initOnceInternal();
+    if (netStat == NET_OK) {
+        g_netInitStatus = netStat;
+        if (ipStr[0]) { strncpy(g_netInitIpStr, ipStr, sizeof(ipStr) - 1); g_netInitIpStr[sizeof(g_netInitIpStr) - 1] = '\0'; }
+        InterlockedExchange(&g_netInitState, 2);
+    } else {
+        InterlockedExchange(&g_netInitState, 0);
+    }
+    return netStat;
+}
+
+bool CurlClient::ensureNetInit(){
+    if (InterlockedExchangeAdd(&g_netInitState, 0) == 2) { netStat = g_netInitStatus; return true; }
+    return init() == NET_OK;
+}
+
+NETWORK_STATUS CurlClient::initOnceInternal(){
 	int err = 0;
 	netStat = NET_OK;
 
@@ -121,6 +156,7 @@ void CurlClient::close(){
 
 // Funcion principal de descarga
 bool CurlClient::fetchUrl(const std::string& url, std::string& outResponse, float* progressPtr) {
+	if (!ensureNetInit()) return false;
     // Handle reutilizable: mantiene el cookie engine (y la conexion keep-alive) vivos
     // entre peticiones del mismo CurlClient. Clave para el warm-up (home -> search):
     // el __cf_bm que Cloudflare pone en la home debe reenviarse en la busqueda.
@@ -243,6 +279,7 @@ bool CurlClient::fetchUrl(const std::string& url, std::string& outResponse, floa
 }
 
 bool CurlClient::postUrl(const std::string& url, const std::string& postData,const std::string& user_agent, std::string& outResponse, float* progressPtr) {
+	if (!ensureNetInit()) return false;
 	 CURL *curl = curl_easy_init();
     if (!curl) return false;
 
@@ -331,6 +368,7 @@ bool CurlClient::fetchFile(const std::string& url, const std::string& localPath,
 // Anyade esto a los metodos publicos de tu clase
 bool CurlClient::fetchFileInternal(const std::string& url, const std::string& localPath, float* progressPtr, float* kbPtr, 
 									t_lockingStr *progressStrPtr) {
+	if (!ensureNetInit()) return false;
 	CURL *curl = curl_easy_init();
 	if (!curl) return false;
 	dirutil dir;
@@ -415,6 +453,7 @@ bool CurlClient::fetchFileInternal(const std::string& url, const std::string& lo
 }
 
 std::string CurlClient::escape(const std::string& text) {
+	{ CurlClient tmp; if (tmp.init() != NET_OK) return ""; }
 	CURL *curl = curl_easy_init();
 	std::string escapedStr = "";
 	if (curl) {
@@ -430,6 +469,7 @@ std::string CurlClient::escape(const std::string& text) {
 }
 
 std::string CurlClient::escapeFullUrl(const std::string& text) {
+	{ CurlClient tmp; if (tmp.init() != NET_OK) return text; }
     CURLU *h = curl_url();
     if (!h) {
         return text; // Fallo al asignar memoria para CURLU

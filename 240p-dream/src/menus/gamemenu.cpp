@@ -356,6 +356,15 @@ void GameMenu::refreshScreen(ListMenu &listMenu){
         auto game = listMenu.filteredGames.at(listMenu.curPos);
 		if (!game->longFileName.empty()){
             if (listMenu.layout == LAYBOXES) {
+				/* Nova: cabecera con banda oscura y filo cian. */
+				if (Constant::uiThemeMode == 1){
+					boxRGBA(overlay, 0, 0, (Sint16)(overlay->w - 1), (Sint16)(listMenu.marginY - 3),
+						5, 8, 16, 255);
+					fastline(overlay, 0, listMenu.marginY - 2, overlay->w - 1, listMenu.marginY - 2,
+						Constant::colors[clBorder].sdlColor);
+					fastline(overlay, 0, listMenu.marginY - 1, overlay->w - 1, listMenu.marginY - 1,
+						Constant::colors[clBkgMenuLighter].sdlColor);
+				}
 				//Draw the title. It can be an image or a text
 				drawTitle(listMenu, fontBig);
 				//Draw a status bar with the time, connection status and mouse availability 
@@ -379,6 +388,10 @@ void GameMenu::refreshScreen(ListMenu &listMenu){
 					const int posYBottom = listMenu.getY() + listMenu.getH();
 					fastline(this->overlay, 0, posYBottom , overlay->w - 1, posYBottom, menuBars);
 					SDL_Rect rect = {0, posYBottom + 1, overlay->w, overlay->h - posYBottom};
+					if (Constant::uiThemeMode == 1){
+						boxRGBA(overlay, 0, (Sint16)(posYBottom + 1),
+							(Sint16)(overlay->w - 1), (Sint16)(overlay->h - 1), 7, 10, 20, 255);
+					}
 					drawInfoButtons(rect);
 				}
 
@@ -428,6 +441,7 @@ void GameMenu::refreshScreen(ListMenu &listMenu){
 		Fonts::drawTextCent(overlay, fontsmall, "Press TAB to select the next entry or", 0, face_h_small + 3, true, true, textColor, 0);
 		Fonts::drawTextCent(overlay, fontsmall, "Press ESC to exit", 0, (face_h_small + 3) * 2, true, true, textColor, 0);
     }
+
 }
 
 /* Fondo animado estilo PS2 en verde: gradiente oscuro + cintas sinusoidales
@@ -485,6 +499,161 @@ void GameMenu::drawPS2Background(){
 		const int rad = 1 + (i % 2);
 		filledCircleRGBA(overlay, (int)px, (int)py, rad, 70, 255, 140, 90 - (i % 4) * 12);
 	}
+}
+
+/* Nova 240p: fondo espacial con gradiente azul profundo, cintas de aurora
+ * cian y pequenos puntos de luz.  Deliberadamente distinto del verde PS2:
+ * nada de gradiente verde ni bandas sinusoidales clasicas. */
+void GameMenu::drawNovaBackground(){
+	if (!overlay) return;
+
+	const int w = overlay->w;
+	const int h = overlay->h;
+	const Uint32 now = SDL_GetTicks();
+	const float t = now * 0.001f;
+
+	static SDL_Surface* grad = NULL;
+	static int gradW = 0, gradH = 0, gradBpp = 0;
+	if (!grad || gradW != w || gradH != h || gradBpp != overlay->format->BitsPerPixel){
+		if (grad) SDL_FreeSurface(grad);
+		grad = SDL_CreateRGBSurface(SDL_SWSURFACE, w, h, overlay->format->BitsPerPixel,
+			overlay->format->Rmask, overlay->format->Gmask, overlay->format->Bmask, overlay->format->Amask);
+		gradW = w; gradH = h; gradBpp = overlay->format->BitsPerPixel;
+		if (grad){
+			for (int y = 0; y < h; y += 2){
+				/* Azul noche arriba, casi negro abajo. */
+				const int k = (y * 255) / (h > 0 ? h : 1);
+				const int r = 7 - (k * 5) / 255;
+				const int g = 11 - (k * 8) / 255;
+				const int b = 24 - (k * 16) / 255;
+				SDL_Rect rr = {0, y, w, 2};
+				SDL_FillRect(grad, &rr, SDL_MapRGB(grad->format, r, g, b));
+			}
+		}
+	}
+	if (grad) SDL_BlitSurface(grad, NULL, overlay, NULL);
+
+	/* Cintas de aurora: pocas, anchas y en cian/azul. */
+	for (int band = 0; band < 4; band++){
+		const int baseY = (int)(h * (0.16f + band * 0.075f));
+		const int amp = 8 + band * 5;
+		const int alpha = 44 - band * 8;
+		const int cr = 0;
+		const int cg = 150 + band * 22;
+		const int cb = 220 + band * 8;
+		int prevX = 0;
+		int prevY = baseY + (int)(sinf(t * (0.5f + band * 0.11f) + band) * amp);
+		for (int x = 16; x <= w; x += 16){
+			const float ph = x * 0.006f + t * (0.5f + band * 0.11f) + band * 1.4f;
+			const int y = baseY + (int)(sinf(ph) * amp + sinf(ph * 0.43f - t * 0.4f) * (amp / 2));
+			lineRGBA(overlay, prevX, prevY, x, y, cr, cg, cb, alpha);
+			if (band < 2) lineRGBA(overlay, prevX, prevY + 2, x, y + 2, cr, cg, cb, alpha / 2);
+			prevX = x;
+			prevY = y;
+		}
+	}
+
+	/* Destellos/estrellas: posiciones deterministas y parpadeo suave. */
+	for (int i = 0; i < 38; i++){
+		const float sx = (float)((i * 137 + 41) % (w > 1 ? w : 2));
+		const float sy = (float)((i * 83 + 17) % (h > 1 ? h : 2));
+		const int a = 35 + (int)(sinf(t * 1.7f + i * 0.8f) * 25.0f);
+		filledCircleRGBA(overlay, (int)sx, (int)sy, 1, 180, 225, 255, a);
+	}
+
+	/* Acento inferior: una linea fina ambar que separa el contenido. */
+	lineRGBA(overlay, 0, h - 2, w, h - 2, 255, 196, 64, 46);
+}
+
+extern int gestorOsdPattern(void);
+extern int *gestorOsdField(int i);
+extern int *gestorOsdResPtr(void);
+extern int gestorOsdResCount(void);
+extern void gestorOsdMode(int idx, int *w, int *h);
+extern void gestorOsdEnter(void);
+
+/* Dedicated Arcade-OSD page: own menu, own navigation, live adjustment. */
+void GameMenu::drawOsdScreen(){
+	if (!overlay) return;
+
+	const int w = overlay->w, h = overlay->h;
+	const int *v0 = gestorOsdField(0), *v1 = gestorOsdField(1), *v2 = gestorOsdField(2);
+	const int *v3 = gestorOsdField(3), *v4 = gestorOsdField(4), *v5 = gestorOsdField(5);
+	static const char *names[6] = { "RESOLUTION", "H SIZE", "H POSITION", "V POSITION", "V LINES", "TEST PATTERN" };
+	char values[6][24];
+	int i, mw = 0, mh = 0;
+
+	gestorOsdMode(*gestorOsdResPtr(), &mw, &mh);
+
+	boxRGBA(overlay, 0, 0, (Sint16)(w - 1), (Sint16)(h - 1), 4, 6, 12, 200);
+	drawOsdPattern();
+
+	sprintf_s(values[0], sizeof(values[0]), "%dx%d  (%d/%d)", mw,
+	          (*v3 != 0) ? *v3 : mh, *gestorOsdResPtr() + 1, gestorOsdResCount());
+	sprintf_s(values[1], sizeof(values[1]), "%d%%", *v0);
+	sprintf_s(values[2], sizeof(values[2]), "%+d px", *v1);
+	sprintf_s(values[3], sizeof(values[3]), "%+d lines", *v2);
+	if (*v3 == 0) strcpy_s(values[4], sizeof(values[4]), "AUTO");
+	else sprintf_s(values[4], sizeof(values[4]), "%d", *v3);
+	strcpy_s(values[5], sizeof(values[5]), (*v4) ? "ON" : "OFF");
+
+	const int panelW = (w > 720) ? 520 : (w - 40);
+	const int rowH = face_h_big + 4;
+	const int panelH = face_h_big * 2 + 6 * rowH + face_h_small * 2 + 20;
+	const int px = (w - panelW) / 2;
+	const int py = (h - panelH) / 2;
+
+	roundedBoxRGBA(overlay, (Sint16)(px - 4), (Sint16)(py - 4),
+		(Sint16)(px + panelW + 4), (Sint16)(py + panelH + 4), 12, 5, 8, 18, 235);
+	roundedRectangleRGBA(overlay, (Sint16)(px - 4), (Sint16)(py - 4),
+		(Sint16)(px + panelW + 4), (Sint16)(py + panelH + 4), 12, 0, 200, 255, 255);
+
+	Fonts::drawTextCentTransparent(overlay, Fonts::getFont(Fonts::FONTBIG), "240p OSD",
+		px + panelW / 2, py + face_h_big / 2 + 4, true, true,
+		Constant::colors[clHighligtOption].sdlColor, 0);
+
+	const int listY = py + face_h_big + 12;
+	for (i = 0; i < 6; i++) {
+		const int y = listY + i * rowH;
+		const bool sel = (i == *v5);
+		if (sel) {
+			roundedBoxRGBA(overlay, (Sint16)(px + 4), (Sint16)y,
+				(Sint16)(px + panelW - 4), (Sint16)(y + rowH - 2), 8, 0, 110, 180, 235);
+		}
+		Fonts::drawTextTransparent(overlay, Fonts::getFont(Fonts::FONTBIG), names[i],
+			px + 16, y + (rowH - face_h_big) / 2,
+			sel ? Constant::colors[clWhite].sdlColor : Constant::colors[clTxtNavBar].sdlColor, 0);
+		Fonts::drawTextTransparent(overlay, Fonts::getFont(Fonts::FONTBIG), values[i],
+			px + panelW - 16 - Fonts::getSize(Fonts::FONTBIG, values[i]),
+			y + (rowH - face_h_big) / 2,
+			sel ? Constant::colors[clHighligtOption].sdlColor : Constant::colors[clWhite].sdlColor, 0);
+	}
+
+	const int hintY = listY + 6 * rowH + 8;
+	Fonts::drawTextCentTransparent(overlay, Fonts::getFont(Fonts::FONTSMALL),
+		"D-PAD adjust   A save   X reset   Y pattern   B exit",
+		px + panelW / 2, hintY, true, true, Constant::colors[clTxtNavBar].sdlColor, 0);
+}
+/* Arcade-OSD test pattern: border, 16x12 grid, centre cross and 4:3 safe area.
+ * It is drawn on the overlay so it can be judged while the raster is adjusted
+ * live from Options > Video. */
+void GameMenu::drawOsdPattern(){
+	if (!overlay) return;
+	const int w = overlay->w, h = overlay->h;
+	int i;
+
+	rectangleRGBA(overlay, 2, 2, w - 3, h - 3, 0, 255, 180, 255);
+	for (i = 1; i < 16; i++) {
+		const int x = (w * i) / 16;
+		lineRGBA(overlay, x, 4, x, h - 5, 0, 255, 180, 70);
+	}
+	for (i = 1; i < 12; i++) {
+		const int y = (h * i) / 12;
+		lineRGBA(overlay, 4, y, w - 5, y, 0, 255, 180, 70);
+	}
+	lineRGBA(overlay, w / 2, 0, w / 2, h - 1, 255, 200, 0, 200);
+	lineRGBA(overlay, 0, h / 2, w - 1, h / 2, 255, 200, 0, 200);
+	rectangleRGBA(overlay, w / 8, h / 8, w - w / 8, h - h / 8, 255, 200, 0, 160);
 }
 
 void GameMenu::drawSelectedGameAssets(ListMenu &listMenu, GameFile *game){
@@ -630,6 +799,48 @@ void GameMenu::drawStatusBar(ListMenu &listMenu){
 		dstRectHora.h = srfHora->h;
 		SDL_BlitSurface(srfHora, NULL, overlay, &dstRectHora);
 	}
+
+	/* v3.1: estado del stealth server siempre visible arriba a la derecha.
+	 * Activado = rojo + recomendacion de Aurora Toggle xbGuard; desactivado
+	 * = verde.  El plugin de 240p parchea el kernel y choca con estos
+	 * servidores, asi que el aviso debe verse sin abrir ningun submenu. */
+	extern bool g_stealthDetected;
+	if (overlay != NULL){
+		static std::string labelOn, labelOff, hint;
+		if (labelOn.empty()){
+			LanguageManager *lm = LanguageManager::instance();
+			labelOn = lm->get("menu.main.stealthon");
+			if (labelOn.empty() || labelOn == "menu.main.stealthon" || labelOn == "[menu.main.stealthon]")
+				labelOn = "Stealth Server: ON";
+			labelOff = lm->get("menu.main.stealthoff");
+			if (labelOff.empty() || labelOff == "menu.main.stealthoff" || labelOff == "[menu.main.stealthoff]")
+				labelOff = "Stealth Server: OFF";
+			hint = lm->get("menu.main.stealthhint");
+			if (hint.empty() || hint == "menu.main.stealthhint" || hint == "[menu.main.stealthhint]")
+				hint = "Aurora Toggle xbGuard";
+		}
+		fontsmall = Fonts::getFont(Fonts::FONTSMALL);
+		const int stealthMargin = 24;   /* tambien lejos del overscan del CRT */
+		const int lineH = face_h_small;
+		const int totalH = g_stealthDetected ? lineH * 2 : lineH;
+		const int topY = (listMenu.marginY - totalH) / 2;
+		SDL_Color onColor;   onColor.r=255;   onColor.g=60;  onColor.b=60;  onColor.unused=255;
+		SDL_Color offColor;  offColor.r=70;   offColor.g=225; offColor.b=100; offColor.unused=255;
+		SDL_Color hintColor; hintColor.r=255; hintColor.g=190; hintColor.b=40; hintColor.unused=255;
+		/* Etiqueta corta: el aviso largo chocaria con el logo del sistema. */
+		const std::string &label = g_stealthDetected ? labelOn : labelOff;
+		int lw = 0, lh = 0;
+		Fonts::getSize(fontsmall, label, lw, lh);
+		Fonts::drawText(overlay, fontsmall, label.c_str(),
+			overlay->w - stealthMargin - lw, topY,
+			g_stealthDetected ? onColor : offColor, 0);
+		if (g_stealthDetected){
+			int hw = 0;
+			Fonts::getSize(fontsmall, hint, hw, lh);
+			Fonts::drawText(overlay, fontsmall, hint.c_str(),
+				overlay->w - stealthMargin - hw, topY + lineH, hintColor, 0);
+		}
+	}
 }
 
 void GameMenu::drawTitle(ListMenu &listMenu, TTF_Font *fontBig){
@@ -663,6 +874,174 @@ void GameMenu::drawTitle(ListMenu &listMenu, TTF_Font *fontBig){
 	}
 }
 
+GameMenu::InfoBarLayout GameMenu::layoutInfoBar(TTF_Font *fontSmall, TTF_Font *fontDesc, int gapA, int gapB, int gapMerge){
+	InfoBarLayout L;
+	const int n = (int)joystick->infoButtons.size();
+	L.radius.assign(n, 0);
+	L.labelW.assign(n, 0);
+	L.descW.assign(n, 0);
+	L.desc.assign(n, std::string());
+	L.total = 0;
+
+	int th = 0;
+	for (int i = 0; i < n; i++) {
+		const t_info_btn &btn = joystick->infoButtons[i];
+		Fonts::getSize(fontSmall, btn.text, L.labelW[i], th);
+		/* Circulos ajustados al texto: antes median face_h_big/2 y se comian
+		 * el espacio de las descripciones. */
+		int r = face_h_small / 2 + 2;
+		if (L.labelW[i] / 2 + 3 > r) r = L.labelW[i] / 2 + 3;
+		L.radius[i] = r;
+
+		if (!btn.mergeNext) {
+			std::string d = btn.description;
+			if (i > 0 && joystick->infoButtons[i - 1].mergeNext)
+				d = reduceWords(joystick->infoButtons[i - 1].description, btn.description);
+			int dw = 0;
+			Fonts::getSize(fontDesc, d, dw, th);
+			L.desc[i] = d;
+			L.descW[i] = dw;
+		}
+	}
+
+	/* Los botones LB/RB (y L3/R3) van siempre juntos: son una sola unidad. */
+	int i = 0;
+	while (i < n) {
+		InfoBarUnit u;
+		u.first = i;
+		u.last = i;
+		if (joystick->infoButtons[i].mergeNext && i + 1 < n) u.last = i + 1;
+		int w = 0;
+		for (int j = u.first; j <= u.last; j++) {
+			w += L.radius[j] * 2;
+			if (j < u.last) w += gapMerge;
+		}
+		if (!joystick->infoButtons[u.last].mergeNext) {
+			w += gapA + L.descW[u.last];
+		}
+		u.width = w;
+		L.units.push_back(u);
+		i = u.last + 1;
+	}
+
+	int total = 0;
+	for (size_t k = 0; k < L.units.size(); k++) {
+		total += L.units[k].width;
+		if (k + 1 < L.units.size()) total += gapB;
+	}
+	L.total = total;
+	return L;
+}
+
+bool GameMenu::planInfoRows(const InfoBarLayout &layout, int availW, int gapB, int &outRows, int &outSplit){
+	outRows = 1;
+	outSplit = 0;
+	if (layout.total <= availW) return true;
+
+	const int m = (int)layout.units.size();
+	if (m < 2) return false;
+
+	int best = -1, bestSplit = 0;
+	for (int k = 1; k < m; k++) {
+		int w1 = 0, w2 = 0;
+		for (int u = 0; u < k; u++) {
+			w1 += layout.units[u].width;
+			if (u + 1 < k) w1 += gapB;
+		}
+		for (int u = k; u < m; u++) {
+			w2 += layout.units[u].width;
+			if (u + 1 < m) w2 += gapB;
+		}
+		const int mx = (w1 > w2) ? w1 : w2;
+		if (best < 0 || mx < best) {
+			best = mx;
+			bestSplit = k;
+		}
+	}
+
+	if (best <= availW) {
+		outRows = 2;
+		outSplit = bestSplit;
+		return true;
+	}
+	return false;
+}
+
+void GameMenu::drawInfoRow(SDL_Surface *dst, int dstX, int dstY, int usableW, int rowH, const InfoBarLayout &layout,
+                           int firstUnit, int lastUnit, int gapA, int gapB, int gapMerge,
+                           TTF_Font *fontSmall, TTF_Font *fontDesc, int descLine){
+	if (rowH <= 0 || usableW <= 0) return;
+
+	int naturalW = 0;
+	for (int u = firstUnit; u <= lastUnit; u++) {
+		naturalW += layout.units[u].width;
+		if (u < lastUnit) naturalW += gapB;
+	}
+	if (naturalW < 1) naturalW = 1;
+
+	const int bpp = dst->format->BitsPerPixel;
+	SDL_Surface *content = SDL_CreateRGBSurface(SDL_SWSURFACE, naturalW, rowH, bpp,
+		dst->format->Rmask, dst->format->Gmask, dst->format->Bmask, dst->format->Amask);
+	if (!content) return;
+	const Uint32 black = Constant::colors[clBlack].colorRaw;
+	const Uint32 white = Constant::colors[clWhite].colorRaw;
+	SDL_FillRect(content, NULL, black);
+
+	const int labelLine = Fonts::getLineSkip(Fonts::FONTSMALL);
+	const int labelY = rowH / 2 - labelLine / 2;
+	const int descY  = rowH / 2 - descLine / 2;
+	const int cy = rowH / 2;
+
+	int x = 0;
+	for (int u = firstUnit; u <= lastUnit; u++) {
+		const InfoBarUnit &unit = layout.units[u];
+		for (int i = unit.first; i <= unit.last; i++) {
+			const int r = layout.radius[i];
+			const int cx = x + r;
+			if (joystick->infoButtons[i].shape == BS_CIRCLE) {
+				filledCircleColor(content, cx, cy, r, white);
+			} else {
+				filledCircleColor(content, cx, cy, r + 3, white);
+				filledCircleColor(content, cx, cy, r + 1, black);
+				filledCircleColor(content, cx, cy, r, white);
+			}
+			Fonts::drawText(content, fontSmall, joystick->infoButtons[i].text.c_str(),
+				x + (r * 2 - layout.labelW[i]) / 2, labelY,
+				Constant::colors[clBlack].sdlColor, 0);
+			x += r * 2;
+			if (i < unit.last) x += gapMerge;
+		}
+		if (!joystick->infoButtons[unit.last].mergeNext) {
+			Fonts::drawText(content, fontDesc, layout.desc[unit.last].c_str(),
+				x + gapA, descY, Constant::colors[clWhite].sdlColor, 0);
+			x += gapA + layout.descW[unit.last];
+		}
+		if (u < lastUnit) x += gapB;
+	}
+
+	SDL_Surface *rowBuf = SDL_CreateRGBSurface(SDL_SWSURFACE, usableW, rowH, bpp,
+		dst->format->Rmask, dst->format->Gmask, dst->format->Bmask, dst->format->Amask);
+	if (!rowBuf) {
+		SDL_FreeSurface(content);
+		return;
+	}
+	SDL_FillRect(rowBuf, NULL, black);
+
+	if (naturalW <= usableW) {
+		SDL_Rect dr = { (usableW - naturalW) / 2, 0, 0, 0 };
+		SDL_BlitSurface(content, NULL, rowBuf, &dr);
+	} else {
+		/* Solo si un idioma sigue sin caber: compresion horizontal de ESA fila. */
+		SDL_Rect dr = { 0, 0, usableW, rowH };
+		SDL_SoftStretch(content, NULL, rowBuf, &dr);
+	}
+
+	SDL_Rect dstRect = { dstX, dstY, 0, 0 };
+	SDL_BlitSurface(rowBuf, NULL, dst, &dstRect);
+	SDL_FreeSurface(rowBuf);
+	SDL_FreeSurface(content);
+}
+
 void GameMenu::drawInfoButtons(SDL_Rect &rect){
 
 	if (joystick->infoButtonsDirty){
@@ -673,93 +1052,81 @@ void GameMenu::drawInfoButtons(SDL_Rect &rect){
 		joystick->infoButtonsDirty = false;
 	}
 
+	/* La cache depende del tamano reservado: si cambia (otro layout/menu),
+	 * hay que rehacerla para no dibujar con la altura anterior. */
+	static int cachedW = 0, cachedH = 0;
+	if (infoBtnSrf != NULL && (cachedW != rect.w || cachedH != rect.h)) {
+		SDL_FreeSurface(infoBtnSrf);
+		infoBtnSrf = NULL;
+	}
+
 	if (infoBtnSrf != NULL){
 		SDL_BlitSurface(infoBtnSrf, NULL, overlay, &rect);
 		return;
 	}
 
 	TTF_Font *fontBig = Fonts::getFont(Fonts::FONTBIG);
+	TTF_Font *fontMedium = Fonts::getFont(Fonts::FONTMEDIUM);
 	TTF_Font *fontSmall = Fonts::getFont(Fonts::FONTSMALL);
+	if (fontMedium == NULL) fontMedium = fontBig;
 
-	const int posY = rect.h / 2;
-	int x = 10;
-	
-	SDL_Surface *txtSrf = SDL_CreateRGBSurface(SDL_SWSURFACE, rect.w, rect.h, overlay->format->BitsPerPixel, 
-			overlay->format->Rmask, overlay->format->Gmask, overlay->format->Bmask, overlay->format->Amask);
-	
-	const int buttonsColor = clWhite;
-	const int buttonsTransparentColor = clBlack;
+	/* Margen amplio: el CRT recorta bastante en los bordes (overscan). */
+	const int marginX = 28;
+	const int availW = rect.w - marginX * 2;
 
-	//Setting the transparency effect
-	Uint32 colorkey = SDL_MapRGBA(txtSrf->format,
-                                            Constant::colors[buttonsTransparentColor].sdlColor.r,
-                                            Constant::colors[buttonsTransparentColor].sdlColor.g,
-                                            Constant::colors[buttonsTransparentColor].sdlColor.b,
-                                            0xFF);
+	/* Espaciado generoso.  Si no cabe en una fila, se parte en dos filas
+	 * (LB/RB nunca se separan) en vez de encoger el texto. */
+	const int gapA = (face_h_big / 2 < 4) ? 4 : face_h_big / 2;
+	const int gapB = gapA;
+	const int gapMerge = 2;
 
-    //SDL_SetColorKey(txtSrf, SDL_SRCCOLORKEY, colorkey);
-	//SDL_SetAlpha(txtSrf, SDL_RLEACCEL, colorkey);
-	SDL_FillRect(txtSrf, NULL, colorkey);
+	InfoBarLayout layout = layoutInfoBar(fontSmall, fontBig, gapA, gapB, gapMerge);
+	TTF_Font *descFont = fontBig;
+	int descLine = Fonts::getLineSkip(Fonts::FONTBIG);
+	int rows = 1, split = 0;
+	bool ok = planInfoRows(layout, availW, gapB, rows, split);
 
-	SDL_Rect drawnRect = {0, 0, 0, 0};
-	int tw = 0, th = 0;
-	const int circleCenterY = posY;
-	
-	for (unsigned int i=0; i < joystick->infoButtons.size(); i++){
-		Fonts::getSize(fontSmall, joystick->infoButtons[i].text, tw, th);
-		const int circleCenterX = x + tw / 2;
-
-		if (joystick->infoButtons[i].shape == BS_CIRCLE){
-			filledCircleColor(txtSrf, circleCenterX, circleCenterY, face_h_big / 2, Constant::colors[buttonsColor].colorRaw);
-		} else if (joystick->infoButtons[i].shape == BS_DOUBLE_CIRCLE){
-			filledCircleColor(txtSrf, circleCenterX, circleCenterY, (int)(face_h_big * 4 / 5.0f), Constant::colors[buttonsColor].colorRaw);
-			filledCircleColor(txtSrf, circleCenterX, circleCenterY, (int)(face_h_big * 2 / 3.0f + 2), Constant::colors[buttonsTransparentColor].colorRaw);
-			filledCircleColor(txtSrf, circleCenterX, circleCenterY, face_h_big / 2 + 2, Constant::colors[buttonsColor].colorRaw);
-		}
-		
-		drawnRect = Fonts::drawText(txtSrf, fontSmall, joystick->infoButtons[i].text.c_str(), x, posY - face_h_small / 2, Constant::colors[buttonsTransparentColor].sdlColor, 0);
-
-		if (!joystick->infoButtons[i].mergeNext){
-			x += drawnRect.w + face_h_big / 2;
-		} else {
-			x += drawnRect.w;
-		}
-		
-		if (!joystick->infoButtons[i].mergeNext){
-			std::string desc = joystick->infoButtons[i].description;
-			if (i > 0 && joystick->infoButtons[i-1].mergeNext){
-				desc = reduceWords(joystick->infoButtons[i-1].description, joystick->infoButtons[i].description);
-			}
-			drawnRect = Fonts::drawText(txtSrf, fontBig, desc.c_str(), x, posY - face_h_big / 2, Constant::colors[buttonsColor].sdlColor, 0);
-		} else {
-			drawnRect.w = 0;
-		}
-
-		if (joystick->infoButtons[i].mergeNext){
-			x += drawnRect.w + (i + 1 < joystick->infoButtons.size() ? face_h_big : 0);
-		} else {
-			x += drawnRect.w + (i + 1 < joystick->infoButtons.size() ? face_h_big : 0);
-		}
+	if (!ok) {
+		layout = layoutInfoBar(fontSmall, fontMedium, gapA, gapB, gapMerge);
+		descFont = fontMedium;
+		descLine = Fonts::getLineSkip(Fonts::FONTMEDIUM);
+		ok = planInfoRows(layout, availW, gapB, rows, split);
 	}
-
-	drawnRect.w = x;
-	drawnRect.x = 0;
-	drawnRect.y = 0;
-	drawnRect.h = rect.h;
-
-	SDL_Rect dstRect = { (rect.w - drawnRect.w) / 2, rect.y, 0, 0};
+	if (!ok) {
+		layout = layoutInfoBar(fontSmall, fontSmall, gapA, gapB, gapMerge);
+		descFont = fontSmall;
+		descLine = Fonts::getLineSkip(Fonts::FONTSMALL);
+		ok = planInfoRows(layout, availW, gapB, rows, split);
+	}
+	if (!ok) {
+		const int m = (int)layout.units.size();
+		rows = (m > 1) ? 2 : 1;
+		split = m / 2;
+		if (split < 1) split = 1;
+	}
 
 	infoBtnSrf = SDL_CreateRGBSurface(SDL_SWSURFACE, rect.w, rect.h, overlay->format->BitsPerPixel, 
 			overlay->format->Rmask, overlay->format->Gmask, overlay->format->Bmask, overlay->format->Amask);
-	SDL_FillRect(infoBtnSrf, NULL, colorkey);
-	
-	SDL_Rect dstRect2 = { (rect.w - drawnRect.w) / 2, 0, 0, 0};
-	SDL_BlitSurface(txtSrf, &drawnRect, infoBtnSrf, &dstRect2);
+	if (!infoBtnSrf) return;
+	SDL_FillRect(infoBtnSrf, NULL, Constant::colors[clBlack].colorRaw);
+
+	const int m = (int)layout.units.size();
+	if (rows == 1 || m < 2) {
+		drawInfoRow(infoBtnSrf, marginX, 0, availW, rect.h, layout, 0, m - 1,
+			gapA, gapB, gapMerge, fontSmall, descFont, descLine);
+	} else {
+		const int rowH1 = rect.h / 2;
+		const int rowH2 = rect.h - rowH1;
+		drawInfoRow(infoBtnSrf, marginX, 0, availW, rowH1, layout, 0, split - 1,
+			gapA, gapB, gapMerge, fontSmall, descFont, descLine);
+		drawInfoRow(infoBtnSrf, marginX, rowH1, availW, rowH2, layout, split, m - 1,
+			gapA, gapB, gapMerge, fontSmall, descFont, descLine);
+	}
+
+	cachedW = rect.w;
+	cachedH = rect.h;
 	SDL_BlitSurface(infoBtnSrf, NULL, overlay, &rect);
 	SDL_SetAlpha(infoBtnSrf, SDL_RLEACCEL, 0xFF);
-
-	//SDL_BlitSurface(txtSrf, &drawnRect, overlay, &dstRect);
-	SDL_FreeSurface(txtSrf);
 }
 
 std::string GameMenu::reduceWords(const std::string &sentence1, const std::string &sentence2) {
@@ -806,7 +1173,7 @@ std::string GameMenu::reduceWords(const std::string &sentence1, const std::strin
         lastWordHits = (sortedWords[i].count > 1) ? 1 : 0;
     }
 
-	// CORRECCION: Forzar la primera letra a may�scula si el texto no esta vacio
+	// CORRECCION: Forzar la primera letra a mayï¿½scula si el texto no esta vacio
     if (!finalSentence.empty()) {
         finalSentence[0] = static_cast<char>(::toupper(static_cast<unsigned char>(finalSentence[0])));
     }
@@ -1887,6 +2254,21 @@ void GameMenu::processHotkeys(HOTKEYS_LIST hotkey){
 			#endif
 			break;
 		case HK_EXIT_GAME:
+#ifdef _XBOX
+			{
+				extern int g_start_osd;
+				if (g_start_osd) {
+					/* Combo de salida dentro del OSD: mismo camino que B.
+					 * "@MENU" evita que el LaunchData "@OSD" se conserve y
+					 * vuelva a arrancar el propio OSD. */
+					gestorOsdExit();
+					Launcher launcher;
+					launcher.launchXboxWin(Constant::getAppDir() + Constant::getFileSep() + "default.xex", "@MENU");
+					running = false;
+					break;
+				}
+			}
+#endif
 			if (!Achievements::instance()->canPause()){
 				showLangSystemMessage(LanguageManager::instance()->get("msg.error.hardcore.pause"), 3000);
 				break;
@@ -2518,15 +2900,15 @@ void GameMenu::showAchievementMessage(const std::string &line1Str, const std::st
 		if (achievement_surface.srf == NULL)
 			return;
 
-		// Fondo semitransparente: el alpha va escrito en los propios píxeles.
+		// Fondo semitransparente: el alpha va escrito en los propios pÃ­xeles.
 		// El overlay es una textura ARGB que D3D compone sobre el juego usando
-		// su canal alpha (D3DBLEND_SRCALPHA/INVSRCALPHA), así que un píxel con
+		// su canal alpha (D3DBLEND_SRCALPHA/INVSRCALPHA), asÃ­ que un pÃ­xel con
 		// alpha 0xC0 se ve al ~75 % de opacidad sobre el juego.
 		Uint32 bkg = SDL_MapRGBA(achievement_surface.srf->format,
 								 Constant::colors[clPaleBlue].sdlColor.r,
 								 Constant::colors[clPaleBlue].sdlColor.g,
 								 Constant::colors[clPaleBlue].sdlColor.b,
-								 0xC0);   // 0xC0 ≈ 75 % opaco
+								 0xC0);   // 0xC0 â‰ˆ 75 % opaco
 		SDL_FillRect(achievement_surface.srf, NULL, bkg);
 
 		/* Mezclamos texto y badge nosotros mismos para que queden opacos:
@@ -2543,9 +2925,9 @@ void GameMenu::showAchievementMessage(const std::string &line1Str, const std::st
 			Image::blendSurfaceOver(badge, achievement_surface.srf, badgePad, badgePad);
 		}
 
-		// Copia directa (sin SDL_SRCALPHA): el blit debe copiar también el canal
-		// alpha de la superficie al overlay. Si se usara blending, SDL compondría
-		// contra el overlay (que está a alpha 0) y el cartel quedaría invisible.
+		// Copia directa (sin SDL_SRCALPHA): el blit debe copiar tambiÃ©n el canal
+		// alpha de la superficie al overlay. Si se usara blending, SDL compondrÃ­a
+		// contra el overlay (que estÃ¡ a alpha 0) y el cartel quedarÃ­a invisible.
 		SDL_SetAlpha(achievement_surface.srf, SDL_RLEACCEL, 0xFF);
 	}
 
@@ -3004,7 +3386,7 @@ void GameMenu::rebuildGameActionPanel(){
 		? ((overlay->w > 600) ? 560 : (overlay->w - 24))
 		: ((overlay->w > 500) ? 440 : (overlay->w - 24));
 	int rowH = face_h_big + 4;
-	int count = (gameActionScreen == 1) ? 8 : (gameActionScreen == 2 ? 5 : 5);
+	int count = (gameActionScreen == 1) ? 8 : 5;
 	if (gameActionScreen == 2){
 		rowH = (overlay->h > 300) ? 52 : 38;
 		count = (overlay->h > 300) ? 5 : 4;
@@ -3025,13 +3407,20 @@ void GameMenu::rebuildGameActionPanel(){
 	}
 	if (!gameActionPanel) return;
 
-	SDL_FillRect(gameActionPanel, NULL, SDL_MapRGB(gameActionPanel->format, 4, 28, 16));
-	rectangleRGBA(gameActionPanel, 0, 0, panelW - 1, panelH - 1, 70, 220, 130, 255);
-	rectangleRGBA(gameActionPanel, 2, 2, panelW - 3, panelH - 3, 25, 100, 60, 255);
+	/* Nova: panel oscuro con filo cian. Green: se mantiene el panel clasico. */
+	const bool nova = (Constant::uiThemeMode == 1);
+	SDL_FillRect(gameActionPanel, NULL, nova
+		? SDL_MapRGB(gameActionPanel->format, 9, 12, 22)
+		: SDL_MapRGB(gameActionPanel->format, 4, 28, 16));
+	rectangleRGBA(gameActionPanel, 0, 0, panelW - 1, panelH - 1,
+		nova ? 0 : 70, nova ? 200 : 220, nova ? 255 : 130, 255);
+	rectangleRGBA(gameActionPanel, 2, 2, panelW - 3, panelH - 3,
+		nova ? 12 : 25, nova ? 48 : 100, nova ? 66 : 60, 255);
 
 	const SDL_Color white = Constant::colors[clWhite].sdlColor;
 	const SDL_Color black = Constant::colors[clBlack].sdlColor;
 	const SDL_Color green = Constant::colors[clHighligtOption].sdlColor;
+	const SDL_Color selText = nova ? white : black;
 
 	const char* panelTitleKey = (gameActionScreen == 1) ? "menu.scrapeopt.title"
 		: (gameActionScreen == 2 ? "menu.scrapeopt.results" : "menu.gameactions.title");
@@ -3092,8 +3481,8 @@ void GameMenu::rebuildGameActionPanel(){
 			}
 			if (sel){
 				SDL_Rect bar = {pad, y, panelW - pad * 2, rowH - 2};
-				SDL_FillRect(gameActionPanel, &bar, SDL_MapRGB(gameActionPanel->format, 35, 160, 85));
-				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, black, 0);
+				SDL_FillRect(gameActionPanel, &bar, nova ? SDL_MapRGB(gameActionPanel->format, 0, 110, 180) : SDL_MapRGB(gameActionPanel->format, 35, 160, 85));
+				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, selText, 0);
 			} else {
 				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, white, 0);
 			}
@@ -3124,7 +3513,7 @@ void GameMenu::rebuildGameActionPanel(){
 
 				if (sel){
 					SDL_Rect bar = {pad, y, panelW - pad * 2, rowH - 2};
-					SDL_FillRect(gameActionPanel, &bar, SDL_MapRGB(gameActionPanel->format, 35, 160, 85));
+					SDL_FillRect(gameActionPanel, &bar, nova ? SDL_MapRGB(gameActionPanel->format, 0, 110, 180) : SDL_MapRGB(gameActionPanel->format, 35, 160, 85));
 				}
 
 				// Miniatura de portada
@@ -3186,8 +3575,8 @@ void GameMenu::rebuildGameActionPanel(){
 			if (gameActionPending == i) label += "  (A)";
 			if (i == gameActionIdx){
 				SDL_Rect bar = {pad, y, panelW - pad * 2, rowH - 2};
-				SDL_FillRect(gameActionPanel, &bar, SDL_MapRGB(gameActionPanel->format, 35, 160, 85));
-				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, black, 0);
+				SDL_FillRect(gameActionPanel, &bar, nova ? SDL_MapRGB(gameActionPanel->format, 0, 110, 180) : SDL_MapRGB(gameActionPanel->format, 35, 160, 85));
+				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, selText, 0);
 			} else {
 				Fonts::drawTextTransparent(gameActionPanel, fontBig, label.c_str(), pad + 8, y + (rowH - face_h_big) / 2, white, 0);
 			}
@@ -3870,6 +4259,11 @@ void GameMenu::checkDisplayOptions(){
 	// Overriding the aspect ratio if the core has specified something greater than 0. 
 	// 0 is actually -1 in the cfg file which represents "Auto"
 	float currentRatio = cfgEmu->aspectRatio > 0 ? aspectRatioValues[cfgEmu->aspectRatio - 1] : aspectRatioValues[*this->current_ratio];
+	/* v3.1: GBA (mGBA) es 3:2.  Sin ratio propio del core no se estira a 4:3. */
+	if (cfgEmu->aspectRatio <= 0 &&
+	    _stricmp(Constant::getAppExecutable().c_str(), "mgba.xex") == 0) {
+		currentRatio = 3.0f / 2.0f;
+	}
 	if (cfgLoader->current_video_settings.ratio != currentRatio){
 		LOG_DEBUG("SetDisplaySize: ratio=%.3f, tex=%dx%d", currentRatio, cfgLoader->current_video_settings.sw, cfgLoader->current_video_settings.sh);
 		#ifdef SALVIA_GPU_VIDEO
@@ -3882,7 +4276,7 @@ void GameMenu::checkDisplayOptions(){
 void GameMenu::drawLoadingProgressBar(SDL_Surface*& screen, float progress) {
 	if (!screen) return;
 
-	// Configuración de dimensiones
+	// ConfiguraciÃ³n de dimensiones
 	const int face_h_big = Fonts::getLineSkip(Fonts::FONTBIG);
 	const int barW = screen->w / 2;
 	const int barH = 20;
@@ -3914,8 +4308,8 @@ void GameMenu::drawLoadingProgressBar(SDL_Surface*& screen, float progress) {
 	PB_drawPercent(screen, (int)(progress * 100.0), percentRect.x, percentRect.y, 3, PBUtil::rgb(screen, 100, 210, 255));
 
 	//Dibujar borde (opcional, 1px)
-	//SDL_FillRect no tiene "drawRect" vacío, así que usamos 4 líneas si quieres borde fino
-	//Actualizar solo la región de la barra para ganar rendimiento
+	//SDL_FillRect no tiene "drawRect" vacÃ­o, asÃ­ que usamos 4 lÃ­neas si quieres borde fino
+	//Actualizar solo la regiÃ³n de la barra para ganar rendimiento
 	//SDL_UpdateRect(screen, barX, barY, barW, 3*barH);
 	SDL_FillRect(gameScreen, NULL, Constant::colors[clBackground].color);
 	salviaFlip(gameScreen);
