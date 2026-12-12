@@ -72,6 +72,10 @@ The 240p Dream menu shows the current state: **Stealth Server: OFF** in green, o
 
 ---
 
+## Download
+
+**[Download the latest release](https://github.com/Tupapa2712/xbox360-240p-plugin/releases/latest)** — `240p-Dream-v3.1-Complete-NoROMs-NoBIOS.zip` and `t240.xex`.
+
 ## Install from scratch
 
 1. Copy `t240.xex` to your console, for example `Hdd:\AuroraLaunch\Plugins\t240.xex`.
@@ -113,13 +117,15 @@ Just download the new version and overwrite the old one. **Your ROMs, BIOS, save
 
 ---
 
-## Official SHA-256 checksums (v3.0, previous release)
+## Official SHA-256 checksums (v3.1)
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `240p-Dream-v3.0-Complete-NoROMs-NoBIOS.zip` | `427,319,541` B | `C7C7DAB8613ED0F17726130DBDA56CA60061A24038BF1809A3662CE76E5462FA` |
-| `t240.xex` (v3.0) | `102,400` B | `CAD770C6532E7BA4BB88868BC76F45860F60AB2B93A763B95BD3DF1AC7CA0F1E` |
-| `default.xex` (240p Dream v3.0) | `8,200,192` B | `05DFEC36D6FAB93B5AC41B1272BD48F21C010B4401B936B58A97B91AD4494785` |
+| `240p-Dream-v3.1-Complete-NoROMs-NoBIOS.zip` | `471,805,757` B | `D895A864C9EB98C7A2AD9F5EDA249E5EDAF3875CDF6CB5B85590B0553B4A3E29` |
+| `t240.xex` (v3.1) | `167,936` B | `9BB1D007E610AA23AD1068FB1D8D03B5A37B470932F8B94D183069810010BEFB` |
+| `default.xex` (240p Dream v3.1) | `8,232,960` B | `C09099FB60378C15E0B9E52BEDBFC5E2FDE91757BCC0C4C041384D90CBBC6641` |
+
+Previous release (v3.0): `240p-Dream-v3.0-Complete-NoROMs-NoBIOS.zip` `427,319,541` B `C7C7DAB8613ED0F17726130DBDA56CA60061A24038BF1809A3662CE76E5462FA`; `t240.xex` `102,400` B `CAD770C6532E7BA4BB88868BC76F45860F60AB2B93A763B95BD3DF1AC7CA0F1E`.
 
 **No ROMs and no BIOS files are included.**
 
