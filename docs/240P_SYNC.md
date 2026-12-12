@@ -1,10 +1,9 @@
 # 240p Sync — true super-resolution timing engine
 
 `240p Sync` is the CRT modeline engine introduced in 240p Dream / `t240.xex` **v3.1**.
-It is an original implementation written for the Xbox 360 port. It follows the same
-*ideas* as classic modeline generators (monitor ranges, blanking budgets, integer
-scaling) but contains **no SwitchRes code** and does not require `switchres.ini` or a
-per-game database.
+It is the SwitchRes approach (monitor ranges, blanking budgets, integer scaling) — the
+same idea that gives every game its exact video mode on PC and MiSTer — ported to the
+Xbox 360 video hardware. It needs no `switchres.ini` and no per-game database.
 
 The engine lives in `src/sr_timing.c` / `src/sr_timing.h` and is shared by the plugin
 and the PC test harness (`tools/sr_timing_test.c`).
