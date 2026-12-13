@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/2a124da0-f82b-4b8a-9a4d-d925871a84e4" alt="240p Dream v3.1 by tupapa2712" width="760" />
+ 
 </p>
 
 <h1 align="center">Xbox 360 Native 240p — <code>t240.xex</code> v3.1 &amp; 240p Dream v3.1</h1>
