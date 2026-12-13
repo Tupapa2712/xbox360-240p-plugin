@@ -22,7 +22,7 @@
 - **The analog stick works as a D-pad**, globally or per controller, for classic games.
 - **All 33 emulators rebuilt** with the new interface: Xbox Green look, tidy bottom bar and new menus.
 - **All 16 languages complete**, with no text cut off at the edges of the CRT.
-- **Stealth status always on screen:** green `Stealth Server: OFF`, red `Stealth Server: ON`, plus a reminder to use **Aurora Toggle xbGuard**.
+- **Stealth status always on screen:** green `Stealth Server: OFF`, red `Stealth Server: ON`, plus a reminder to use the included **Aurora Toggle xbGuard v3**.
 - **Handhelds look the way they should:** GBA at its real 3:2 shape instead of stretched across the screen.
 - **Cleaner, simpler menus.**
 
@@ -67,9 +67,9 @@ How it works internally, plus the tests done without a console: [`docs/240P_SYNC
 
 ### Disable stealth without opening DashLaunch
 
-**[Aurora Toggle xbGuard](https://github.com/Tupapa2712/Aurora-Toggle-xbGuard)** is a separate, standalone Aurora script (v3.0): 240p Dream recommends it, but neither tool depends on the other. It scans `[Plugins]` in `launch.ini`, detects the server in **any** slot (`plugin1`…`plugin5`), disables it for 240p/offline use and restores exactly the same slot and path later. It preserves all other plugins and adjusts `liveblock`, `livestrong`, `fakelive` and `sockpatch`.
+**[Aurora Toggle xbGuard v3](https://github.com/Tupapa2712/Aurora-Toggle-xbGuard)** is the companion Aurora script, and it comes inside the ZIP in the `Toggle_xbGuard` folder. It scans `[Plugins]` in `launch.ini`, detects the server in **any** slot (`plugin1`…`plugin5`), disables it for 240p/offline use and restores exactly the same slot and path later. It preserves all other plugins and adjusts `liveblock`, `livestrong`, `fakelive` and `sockpatch`.
 
-The 240p Dream menu shows the current state: **Stealth Server: OFF** in green, or **Stealth Server: ON** in red with a reminder to use Aurora Toggle xbGuard.
+The 240p Dream menu shows the current state: **Stealth Server: OFF** in green, or **Stealth Server: ON** in red with a reminder to use Aurora Toggle xbGuard v3.
 
 ---
 

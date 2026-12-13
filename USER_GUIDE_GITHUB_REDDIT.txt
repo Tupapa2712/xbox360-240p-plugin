@@ -116,8 +116,8 @@ The menu shows the current state: "Stealth Server: OFF" in green or
 "Stealth Server: ON" in red. When it is on, it recommends
 Aurora Toggle xbGuard.
 
-Aurora Toggle xbGuard v3.0 disables and restores the server from Aurora. It is
-a standalone tool, independent of 240p Dream (240p Dream only suggests it):
+Aurora Toggle xbGuard v3 is the companion script and comes inside this ZIP, in
+the Toggle_xbGuard folder. It disables and restores the server from Aurora:
 https://github.com/Tupapa2712/Aurora-Toggle-xbGuard
 It finds the server in any plugin1..plugin5 slot, keeps all other plugins
 and restores the exact same slot when you enable it again.
