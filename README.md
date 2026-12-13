@@ -67,7 +67,7 @@ How it works internally, plus the tests done without a console: [`docs/240P_SYNC
 
 ### Disable stealth without opening DashLaunch
 
-**[Aurora Toggle xbGuard](https://github.com/Tupapa2712/Aurora-Toggle-xbGuard)** is a companion Aurora script. v2 scans `[Plugins]` in `launch.ini`, detects the server in **any** slot (`plugin1`…`plugin5`), disables it for 240p/offline use and restores exactly the same slot and path later. It preserves all other plugins and adjusts `liveblock`, `livestrong`, `fakelive` and `sockpatch`.
+**[Aurora Toggle xbGuard](https://github.com/Tupapa2712/Aurora-Toggle-xbGuard)** is a separate, standalone Aurora script (v3.0): 240p Dream recommends it, but neither tool depends on the other. It scans `[Plugins]` in `launch.ini`, detects the server in **any** slot (`plugin1`…`plugin5`), disables it for 240p/offline use and restores exactly the same slot and path later. It preserves all other plugins and adjusts `liveblock`, `livestrong`, `fakelive` and `sockpatch`.
 
 The 240p Dream menu shows the current state: **Stealth Server: OFF** in green, or **Stealth Server: ON** in red with a reminder to use Aurora Toggle xbGuard.
 
