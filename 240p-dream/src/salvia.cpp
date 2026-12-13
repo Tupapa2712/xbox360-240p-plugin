@@ -2089,18 +2089,26 @@ int16_t retro_input_state(unsigned port, unsigned device, unsigned index, unsign
 		const bool stickAsDpad = inputs->mapperCore.stickAsDpad[port] ||
 		                        CfgLoader::configMain[cfg::stickAsDpad].valueBool ||
 		                        (s_stickFile == 1);
-		if (stickAsDpad &&
-		    (id == RETRO_DEVICE_ID_JOYPAD_LEFT  || id == RETRO_DEVICE_ID_JOYPAD_RIGHT ||
-		     id == RETRO_DEVICE_ID_JOYPAD_UP    || id == RETRO_DEVICE_ID_JOYPAD_DOWN)) {
+		/* Las cuatro direcciones de la cruceta segun el stick izquierdo. Se
+		 * calculan UNA vez y sirven para las dos formas de leer el mando:
+		 * boton a boton y la mascara (RETRO_DEVICE_ID_JOYPAD_MASK), que es la
+		 * que usan casi todos los cores. Antes solo se atendia la lectura
+		 * boton a boton, y por eso el stick no hacia nada en los juegos. */
+		bool stickLeft = false, stickRight = false, stickUp = false, stickDown = false;
+		if (stickAsDpad) {
 			const int dz = inputs->mapperCore.getDeadzone(port);
 			const int ax = inputs->g_analog_state[port][0];
 			const int ay = inputs->g_analog_state[port][1];
-			if ((id == RETRO_DEVICE_ID_JOYPAD_LEFT  && ax < -dz) ||
-			    (id == RETRO_DEVICE_ID_JOYPAD_RIGHT && ax >  dz) ||
-			    (id == RETRO_DEVICE_ID_JOYPAD_UP    && ay < -dz) ||
-			    (id == RETRO_DEVICE_ID_JOYPAD_DOWN  && ay >  dz)) {
-				return 1;
-			}
+			stickLeft  = ax < -dz;
+			stickRight = ax >  dz;
+			stickUp    = ay < -dz;
+			stickDown  = ay >  dz;
+		}
+		if ((id == RETRO_DEVICE_ID_JOYPAD_LEFT  && stickLeft)  ||
+		    (id == RETRO_DEVICE_ID_JOYPAD_RIGHT && stickRight) ||
+		    (id == RETRO_DEVICE_ID_JOYPAD_UP    && stickUp)    ||
+		    (id == RETRO_DEVICE_ID_JOYPAD_DOWN  && stickDown)) {
+			return 1;
 		}
 		/* Habilitador de hotkeys. Solo cuenta en el puerto 0, que es el unico que
 		 * dispara hotkeys (Hotkeys::procesarHotkeys); el resto de puertos van tal
@@ -2137,6 +2145,16 @@ int16_t retro_input_state(unsigned port, unsigned device, unsigned index, unsign
 					if (inputs->rapidFire[port][i] && !inputs->turboPhaseOn) continue;
 					mask |= (int16_t)(1 << i);
 				}
+			}
+			/* Stick como cruceta tambien en la mascara: sin esto los cores que
+			 * leen todos los botones de una vez (la mayoria) no veian el stick. */
+			if (modHeld) {
+				/* el habilitador de hotkeys sigue tapando el mando */
+			} else {
+				if (stickLeft)  mask |= (int16_t)(1 << RETRO_DEVICE_ID_JOYPAD_LEFT);
+				if (stickRight) mask |= (int16_t)(1 << RETRO_DEVICE_ID_JOYPAD_RIGHT);
+				if (stickUp)    mask |= (int16_t)(1 << RETRO_DEVICE_ID_JOYPAD_UP);
+				if (stickDown)  mask |= (int16_t)(1 << RETRO_DEVICE_ID_JOYPAD_DOWN);
 			}
 			return mask;
 		} else {
