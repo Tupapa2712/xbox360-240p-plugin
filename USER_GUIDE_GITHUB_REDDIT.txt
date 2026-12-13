@@ -16,7 +16,8 @@ the right mode for each game by itself.
   Generic 15 kHz, Arcade 15 kHz, Arcade 15 kHz EX, plus a custom range.
 - Real PAL: 288p at 50 Hz, with 240p at 50 Hz as a fallback.
 - Adjust the picture of each game (height, width, position) and it is saved.
-- The analog stick works as a D-pad, globally or per controller.
+- The analog stick can work as a D-pad. It is OFF by default: turn it on in
+  Options > Entrada > "Stick as D-pad (all controllers)" (or per controller).
 - All 33 emulators rebuilt with the new interface: Xbox Green look, tidy
   bottom bar and new menus.
 - All 16 languages complete, with no text cut off at the edges of the CRT.

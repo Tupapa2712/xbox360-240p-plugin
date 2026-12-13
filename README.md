@@ -19,7 +19,7 @@
 - **Five screen presets for CRT TVs and monitors:** NTSC, PAL, Generic 15 kHz, Arcade 15 kHz and Arcade 15 kHz EX, plus a custom range of your own.
 - **Real PAL: 288p at 50 Hz**, with 240p at 50 Hz as a fallback.
 - **Adjust the picture of each game** (height, width, position) and the emulator remembers it.
-- **The analog stick works as a D-pad**, globally or per controller, for classic games.
+- **The analog stick can work as a D-pad**, globally or per controller, for classic games. **Off by default:** you turn it on yourself in **Options → Input → "Stick as D-pad (all controllers)"**. Nothing changes until you do.
 - **All 33 emulators rebuilt** with the new interface: Xbox Green look, tidy bottom bar and new menus.
 - **All 16 languages complete**, with no text cut off at the edges of the CRT.
 - **Stealth status always on screen:** green `Stealth Server: OFF`, red `Stealth Server: ON`, plus a reminder to use the included **Aurora Toggle xbGuard v3**.
