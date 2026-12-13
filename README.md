@@ -75,7 +75,7 @@ The 240p Dream menu shows the current state: **Stealth Server: OFF** in green, o
 
 ## Download
 
-**[Download the latest release](https://github.com/Tupapa2712/xbox360-240p-plugin/releases/latest)** — `240p-Dream-v3.1-Complete-NoROMs-NoBIOS.zip` and `t240.xex`.
+**[Download the latest release](https://github.com/Tupapa2712/xbox360-240p-plugin/releases/latest)** — `240p-Dream-v3.1.1-Complete-NoROMs-NoBIOS.zip` and `t240.xex`.
 
 ## Install from scratch
 
@@ -118,15 +118,21 @@ Just download the new version and overwrite the old one. **Your ROMs, BIOS, save
 
 ---
 
-## Official SHA-256 checksums (v3.1)
+## v3.1.1 — post-release fix
+
+**Stick as D-pad now works.** In v3.1 the switch could be turned on in **Options → Input** but the game never saw it: most cores read the whole pad in one call (`RETRO_DEVICE_ID_JOYPAD_MASK`) and only the one-by-one path was translated. The four stick directions are now also added to the mask, in every core and in `default.xex`.
+
+It is still **off by default**: nothing changes until you enable **"Stick as D-pad (all controllers)"**. Technical note: [`docs/STICK_AS_DPAD.md`](docs/STICK_AS_DPAD.md).
+
+## Official SHA-256 checksums (v3.1.1)
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `240p-Dream-v3.1-Complete-NoROMs-NoBIOS.zip` | `471,805,757` B | `D895A864C9EB98C7A2AD9F5EDA249E5EDAF3875CDF6CB5B85590B0553B4A3E29` |
+| `240p-Dream-v3.1.1-Complete-NoROMs-NoBIOS.zip` | `471,806,568` B | `E9DEDDF11DEF8D0E03E3EF22F7ED5E21852AB95F3C80F1D73E8861633D52D21D` |
 | `t240.xex` (v3.1) | `167,936` B | `9BB1D007E610AA23AD1068FB1D8D03B5A37B470932F8B94D183069810010BEFB` |
-| `default.xex` (240p Dream v3.1) | `8,232,960` B | `C09099FB60378C15E0B9E52BEDBFC5E2FDE91757BCC0C4C041384D90CBBC6641` |
+| `default.xex` (240p Dream v3.1.1) | `8,232,960` B | `1DCE609858F37AA775DA33A5BC3A0F231ACF0C6BA3251ED1B357DB213B935D95` |
 
-Previous release (v3.0): `240p-Dream-v3.0-Complete-NoROMs-NoBIOS.zip` `427,319,541` B `C7C7DAB8613ED0F17726130DBDA56CA60061A24038BF1809A3662CE76E5462FA`; `t240.xex` `102,400` B `CAD770C6532E7BA4BB88868BC76F45860F60AB2B93A763B95BD3DF1AC7CA0F1E`.
+Previous releases: **v3.1** `240p-Dream-v3.1-Complete-NoROMs-NoBIOS.zip` `471,805,757` B `D895A864C9EB98C7A2AD9F5EDA249E5EDAF3875CDF6CB5B85590B0553B4A3E29`, `default.xex` `C09099FB60378C15E0B9E52BEDBFC5E2FDE91757BCC0C4C041384D90CBBC6641`; **v3.0** `427,319,541` B `C7C7DAB8613ED0F17726130DBDA56CA60061A24038BF1809A3662CE76E5462FA`.
 
 **No ROMs and no BIOS files are included.**
 
