@@ -29,15 +29,14 @@ Version 3.2 is a free update for the plugin **`t240.xex`** and adds an easy butt
   - **Detect from controller** — the easiest one. Tap **A** to close the message, then press and hold the buttons you want for about **1 second**. T240Combo catches them and saves them. No typing and no file editing.
   - **Choose from list** — pick one of 8 ready-made combinations.
   - **Create custom combo** — type the buttons with the on-screen keyboard.
-- **It works with any buttons on your pad**, including arcade sticks and third-party controllers used with AnyLink360. Short taps are ignored on purpose, so a normal button press will not save by accident.
+- **It works with any buttons on your pad**, including arcade sticks. Short taps are ignored on purpose, so a normal button press will not save by accident.
 - **T240Combo starts in English by default** and can be switched to 16 languages from its own menu.
-- **AnyLink360 controllers now work.** If you use AnyLink360 for Bluetooth or USB controllers, your controllers now respond in 240p Dream, in native / XBLA games and in T240Combo detection. You do not need to change anything in AnyLink.
 - **The picture no longer looks too bright.** `t240.xex` now respects the brightness / black level you set on your console. The old behaviour could make the picture look washed out or brighter than normal.
 - **Everything from versions 3.1 and 3.1.1 is included:** automatic picture size for each game, real PAL 288p, "Stick as D-pad" (off by default), the new clean interface and 16 languages.
 
 > Detection needs the new **`t240.xex` v3.2** included in this download. If the console still has the previous plugin loaded, T240Combo tells you clearly; just install the new `t240.xex` and reboot. **Choose from list** and **Create custom combo** work with older plugins too.
 
-Want the long, technical version of these changes? See [`docs/t240_combo.md`](docs/t240_combo.md), [`docs/ANYLINK_COMPAT.md`](docs/ANYLINK_COMPAT.md) and [`docs/240P_SYNC.md`](docs/240P_SYNC.md).
+Want the long, technical version of these changes? See [`docs/t240_combo.md`](docs/t240_combo.md) and [`docs/240P_SYNC.md`](docs/240P_SYNC.md).
 
 ---
 
@@ -173,16 +172,6 @@ T240Combo writes this same `Hdd1:\t240.ini` file for you. It also saves its own 
 
 ---
 
-## AnyLink360 (third-party controllers)
-
-If your `launch.ini` loads **AnyLink360** so you can use Bluetooth or USB controllers, `t240.xex` waits for AnyLink to finish starting before it reads the controller. **Detect from controller** also sees those controllers.
-
-**What you need to do:** nothing. Keep AnyLink360 in `launch.ini` as it is. Your third-party controllers should work in 240p Dream, in native / XBLA games, and in T240Combo detection.
-
-If you excluded a game in AnyLink's own `exceptions.ini`, AnyLink still leaves that game alone — that is normal and intended.
-
----
-
 ## Stealth server
 
 **240p Dream does not work while a stealth server is active.** If a stealth server is listed in `launch.ini`, turn it off before opening 240p Dream, or the console may switch off when a game starts.
@@ -200,7 +189,6 @@ If you excluded a game in AnyLink's own `exceptions.ini`, AnyLink still leaves t
 - **"Detect from controller" says t240.xex did not answer:** the console is still running an older plugin. Copy the new `t240.xex` (v3.2) to `Hdd1:\plugins\t240.xex` and reboot the console. In the meantime you can use **Choose from list** or **Create custom combo**, which work with older plugins too.
 - **"Detect from controller" says no combo was detected:** tap A to close the message, then press and hold **all** the buttons of your combination at the same time for one full second. Very short taps are ignored on purpose, so normal presses do not save by accident.
 - **The button combination does nothing:** make sure no `t240.ini` line has a wrong button name. Delete `Hdd1:\t240.ini` or use T240Combo to pick a valid combination. Remember the shortcut only works in native Xbox 360 / XBLA games, not inside 240p Dream.
-- **A third-party controller does not respond:** check that AnyLink360 is still listed in `launch.ini`, that the controller works in Aurora's own menus, and that the game is not excluded in AnyLink's `exceptions.ini`.
 - **The console turns off when starting a game:** turn off your stealth server first (see above).
 - **The picture is not the right size:** use the per-game video options inside 240p Dream, or choose another screen preset in **Options → Video**.
 
@@ -208,7 +196,7 @@ If you excluded a game in AnyLink's own `exceptions.ini`, AnyLink still leaves t
 
 ## Version history in plain words
 
-- **v3.2:** choose, type or teach with your controller the button combination for native games; T240Combo helper on the console (16 languages); AnyLink360 controllers fixed; brightness/black-level bug fixed.
+- **v3.2:** choose, type or teach with your controller the button combination for native games; T240Combo helper on the console (16 languages); brightness/black-level bug fixed.
 - **v3.1.1:** fixed the "Stick as D-pad" option so it works in every emulator; it remains off by default.
 - **v3.1:** the emulator now picks the right picture size and refresh rate automatically for each game, adds real PAL 288p, cleaner menus and the Xbox Green look.
 - **v3.0:** new interface, easier scraping, per-game options and easy updates.
@@ -221,7 +209,7 @@ Removed in v3.1 after real-console testing: very wide 1:1 modes (the Xbox 360's 
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `240p-Dream-v3.2-Complete-NoROMs-NoBIOS.zip` | `471,828,036` B | `363290DC1330E40FBC2B1D4E62E449C627A5B95AC4686171CD0DAAA8D876B038` |
+| `240p-Dream-v3.2-Complete-NoROMs-NoBIOS.zip` | `471,827,366` B | `184460F56318F0E9E6169A4D164140F042BC5F652F2CE75CA8EF321F27DD9325` |
 | `t240.xex` (v3.2) | `167,936` B | `8ABE213C0F787CE930CFC8D642FB09310718EE7DAF2CC06BB36D858196C6742D` |
 | `default.xex` (240p Dream v3.1.1) | `8,232,960` B | `1DCE609858F37AA775DA33A5BC3A0F231ACF0C6BA3251ED1B357DB213B935D95` |
 | `T240Combo\Main.lua` (v3.2) | `48,898` B | `EE20B5760A70D714FF5A72EEB633295654EF42C81719ABC3AD06B256E8DB5018` |

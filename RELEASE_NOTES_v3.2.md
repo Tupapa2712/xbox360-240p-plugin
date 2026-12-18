@@ -14,7 +14,6 @@ This release updates **`t240.xex`** and adds an easy button editor for the conso
 
   Any buttons work, even a single button or all the buttons of an arcade stick. If you do not change anything, or the file has a mistake, the classic **LT + RT + L3 + R3** is used.
 - **New T240Combo helper on the console.** Open it from Aurora's **Scripts** menu. It starts in **English** and can be switched to 16 languages from its own menu. The combination works right away, with no reboot.
-- **AnyLink360 controllers work.** If you use AnyLink360 for Bluetooth or USB controllers, your controllers now work in 240p Dream, in original / XBLA games and in T240Combo detection. You do not need to change anything in AnyLink.
 - **The picture is no longer too bright.** `t240.xex` now respects the brightness and black level you set on the console.
 - **All earlier improvements are included:** automatic picture size and refresh rate for each game, real PAL 288p, "Stick as D-pad" (off by default), clean menus, 16 languages and the Stealth Server warning.
 
@@ -76,7 +75,6 @@ Full guide: [`README.md`](https://github.com/Tupapa2712/xbox360-240p-plugin#read
 ## Good to know
 
 - **Stealth server:** 240p Dream does not work while a stealth server is active. Turn it off first, or use the included **Toggle_xbGuard** helper. `t240.xex` itself still works with stealth in original Xbox 360 and XBLA games.
-- **AnyLink360:** no setup needed; just leave it in `launch.ini`. Games you excluded in AnyLink's `exceptions.ini` stay excluded.
 - **T240Combo language:** saved in `Hdd1:\t240_combo.ini`. It only changes T240Combo, not Aurora or 240p Dream.
 - **Temporary files:** while detecting, T240Combo briefly creates `Hdd1:\t240_learn.ini` and `Hdd1:\t240_learn.txt`, then deletes them.
 
@@ -84,7 +82,7 @@ Full guide: [`README.md`](https://github.com/Tupapa2712/xbox360-240p-plugin#read
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `240p-Dream-v3.2-Complete-NoROMs-NoBIOS.zip` | `471,828,036` B | `363290DC1330E40FBC2B1D4E62E449C627A5B95AC4686171CD0DAAA8D876B038` |
+| `240p-Dream-v3.2-Complete-NoROMs-NoBIOS.zip` | `471,827,366` B | `184460F56318F0E9E6169A4D164140F042BC5F652F2CE75CA8EF321F27DD9325` |
 | `t240.xex` (v3.2) | `167,936` B | `8ABE213C0F787CE930CFC8D642FB09310718EE7DAF2CC06BB36D858196C6742D` |
 | `default.xex` (240p Dream v3.1.1) | `8,232,960` B | `1DCE609858F37AA775DA33A5BC3A0F231ACF0C6BA3251ED1B357DB213B935D95` |
 | `T240Combo\Main.lua` (v3.2) | `48,898` B | `EE20B5760A70D714FF5A72EEB633295654EF42C81719ABC3AD06B256E8DB5018` |

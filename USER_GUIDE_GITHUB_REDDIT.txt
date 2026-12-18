@@ -14,12 +14,9 @@ WHAT'S NEW IN 3.2 (PLAIN WORDS)
   English by default).
 - "Detect from controller": tap A to close the message, then press and hold
   the buttons you want for about 1 second. Works with any buttons on your
-  pad, including arcade sticks and third-party controllers used with
-  AnyLink360. Short taps are ignored on purpose. Needs the new t240.xex v3.2
-  (included); if an older plugin is loaded, T240Combo tells you clearly.
-- AnyLink360: if you use it for Bluetooth or USB controllers, your
-  controllers now work in 240p Dream, in original / XBLA games, and in
-  T240Combo detection. No setup needed.
+  pad, including arcade sticks. Short taps are ignored on purpose. Needs the
+  new t240.xex v3.2 (included); if an older plugin is loaded, T240Combo tells
+  you clearly.
 - Brightness: t240.xex now respects the brightness and black level you set on
   the console, so the picture no longer looks too bright or washed out.
 - Everything from 3.1 and 3.1.1 is included.
@@ -127,13 +124,6 @@ T240Combo uses two temporary files while detecting (Hdd1:\t240_learn.ini
 and Hdd1:\t240_learn.txt) and deletes them when done. It never touches
 launch.ini.
 
-ANYLINK360 (OTHER CONTROLLER BRANDS)
-------------------------------------
-If AnyLink360 is in launch.ini, leave it as it is. Third-party Bluetooth/USB
-controllers work in 240p Dream, in original / XBLA games, and are also seen
-by "Detect from controller". Games you excluded in AnyLink's exceptions.ini
-stay excluded.
-
 STEALTH SERVER
 --------------
 240p Dream does NOT work while a stealth server is active. Turn it off before
@@ -161,9 +151,6 @@ IF SOMETHING DOES NOT WORK
   message, then press and hold ALL your buttons together for one full second.
 - Button combination does nothing: check Hdd1:\t240.ini for a wrong button
   name, or use T240Combo to pick a valid one.
-- Other-brand controller does not respond: check AnyLink360 is still in
-  launch.ini, that the controller works in Aurora's menus and that the game
-  is not excluded in AnyLink's exceptions.ini.
 - Console shuts down when a game starts: turn off the stealth server first.
 - Picture size looks wrong: use the per-game video options in 240p Dream or
   choose another preset in Options > Video.
