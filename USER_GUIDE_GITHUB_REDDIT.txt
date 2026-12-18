@@ -1,159 +1,159 @@
 ================================================================================
  240p DREAM v3.2 - EASY USER GUIDE
- Real 240p on Xbox 360 + t240.xex v3.2
+ Real 240p on your Xbox 360 - for retro emulators and original Xbox 360 / XBLA
 ================================================================================
+
+WHY INSTALL THIS?
+-----------------
+Until now, the Xbox 360 could not show real 240p. The lowest it could go was
+480i, so on a CRT TV retro games never looked the way they were made to look:
+the picture was softer, there were no real scanlines and movement was less
+steady.
+
+This project changes that. It lets your Xbox 360 show true 240p on a CRT TV,
+both for the emulators in this download and for original Xbox 360 and Xbox
+Live Arcade games. Until now, the console simply could not do this.
+
+WHAT IS IN THE DOWNLOAD?
+------------------------
+- 240p Dream: emulators for classic consoles that play in real 240p.
+- t240.xex: a small plugin that turns on 240p in original Xbox 360 and Xbox
+  Live Arcade games.
+- T240Combo: a helper you open from Aurora to choose the buttons that switch
+  240p on and off in those games.
+- Toggle_xbGuard: a helper to turn off a stealth server while you play in 240p.
+- LEEME_v3.2.txt: Spanish version of this guide.
+- SHA256SUMS.txt: list to check that every file is complete.
+
+NO ROMs (games), BIOS files or passwords are included.
 
 WHAT'S NEW IN 3.2 (PLAIN WORDS)
 -------------------------------
-- Choose your own button combination for original Xbox 360 / XBLA games.
-  You can detect it from your controller, pick one from a list, type it, or
-  edit Hdd1:\t240.ini. The default is still LT + RT + L3 + R3.
-- T240Combo: open it from Aurora's Scripts menu. It has four options:
-  "Detect from controller", "Choose from list" (8 ready-made combinations),
-  "Create custom combo" (type the buttons) and "Language" (16 languages,
-  English by default).
-- "Detect from controller": tap A to close the message, then press and hold
-  the buttons you want for about 1 second. Works with any buttons on your
-  pad, including arcade sticks. Short taps are ignored on purpose. Needs the
-  new t240.xex v3.2 (included); if an older plugin is loaded, T240Combo tells
-  you clearly.
-- Brightness: t240.xex now respects the brightness and black level you set on
-  the console, so the picture no longer looks too bright or washed out.
-- Everything from 3.1 and 3.1.1 is included.
-
-WHAT IS THIS?
--------------
-240p Dream lets you play retro emulators on an Xbox 360 connected to a CRT TV
-with real 240p: a sharp, steady picture with real scanlines.
-
-The download also includes t240.xex, a small file that turns on 240p in
-original Xbox 360 and Xbox Live Arcade (XBLA) games.
+- Teach the button combination with your controller. Open T240Combo from
+  Aurora's Scripts menu, choose "Detect from controller", tap A and hold the
+  buttons you want for one second. That's it. No typing.
+- You can also pick a combination from a list or type your own. The default is
+  still LT + RT + L3 + R3.
+- The picture no longer looks too bright. 240p now respects the brightness
+  and black level you set on your console.
+- Everything from versions 3.1 and 3.1.1 is included.
 
 WHAT YOU NEED
 -------------
-- Xbox 360 with RGH, JTAG, BadUpdate or another mod that can run DashLaunch
-  and Aurora.
-- DashLaunch and Aurora installed.
-- CRT TV connected with an SD cable: AV, SCART, S-Video or Component. HDMI
-  does not work for 240p.
-- Console set to 480i.
-- HDD1 (the internal drive).
+- An Xbox 360 with RGH, JTAG, BadUpdate or a similar mod that can run
+  DashLaunch and Aurora.
+- DashLaunch and Aurora already installed.
+- A CRT TV connected with an SD cable (AV, SCART, S-Video or Component).
+  HDMI cannot show 240p.
+- The console set to 480i in the Xbox display settings.
 - Your own games and BIOS files (they are not included).
+- A way to copy files to the console: the PC installer (easiest), or an FTP
+  program / USB drive for the manual way.
 
-INSTALL FOR THE FIRST TIME (STEP BY STEP)
------------------------------------------
-1. Unzip the download. You will see:
-   - 240p Dream  (the emulators)
-   - T240Combo   (the button helper for Aurora, recommended)
-   - Toggle_xbGuard (turns off a stealth server, if you use one)
-2. Copy the 240p Dream folder to Hdd1:\Emulators\.
-   It must end up as: Hdd1:\Emulators\240p Dream\default.xex
-3. Copy t240.xex (inside 240p Dream\plugin\) to Hdd1:\plugins\.
+HOW TO INSTALL - WAY 1: PC INSTALLER (EASIEST)
+----------------------------------------------
+1. Download and run 240pDream_Installer.exe from the latest release.
+2. Choose your console type. For most RGH/JTAG consoles leave the first
+   option. Peer Pressure is experimental: it is shown in red and asks you to
+   confirm, so use it at your own risk.
+3. Choose where to install: a drive on your PC (the console's disk) or your
+   console over the network (FTP).
+4. Choose where to get the files: GitHub (latest version) or the ZIP you
+   downloaded.
+5. Click "Check versions", then "Read plugins", choose a free slot (or leave
+   Automatic) and click "Install / Update".
+6. Reboot the console.
+
+The installer keeps your games, saves and settings safe, installs T240Combo
+for you and saves a backup of launch.ini.
+
+HOW TO INSTALL - WAY 2: MANUAL INSTALL
+--------------------------------------
+1. Unzip the download. Copy the 240p Dream folder to Hdd1:\Emulators\. The
+   emulator must end up at Hdd1:\Emulators\240p Dream\default.xex.
+2. Copy t240.xex (inside 240p Dream\plugin\) to Hdd1:\plugins\t240.xex.
    Create the plugins folder if it does not exist.
-4. Open launch.ini at the root of Hdd1: with Notepad. In [Plugins], add the
-   plugin in a free slot, for example:
+3. Open launch.ini at the root of Hdd1: with Notepad. In the [Plugins]
+   section, add the plugin in a free slot, for example:
+
        plugin4 = Hdd:\plugins\t240.xex
-   Use any free slot from plugin1 to plugin5. Do not change lines that belong
-   to other plugins. Save the file.
-5. Recommended: copy T240Combo to:
+
+   Use any free slot from plugin1 to plugin5 and do not change lines that
+   belong to other plugins. Save the file.
+4. (Recommended) Copy the T240Combo folder to:
        Hdd1:\AuroraLaunch\User\Scripts\Utility\T240Combo\
-   (or Hdd1:\Aurora\Scripts\T240Combo\ if your Aurora is in Hdd1:\Aurora)
-6. Put your games in Hdd1:\Emulators\240p Dream\roms\<system>\ and your BIOS
+   If your Aurora is in Hdd1:\Aurora\, use Hdd1:\Aurora\Scripts\T240Combo\.
+5. Put your games in Hdd1:\Emulators\240p Dream\roms\<system>\ and your BIOS
    files in Hdd1:\Emulators\240p Dream\system\.
-7. Reboot the console. Open Aurora, then open 240p Dream.
-8. Check Options > Video inside 240p Dream. It should say:
-       Plugin t240.xex: Active
+6. Reboot the console, open Aurora and start 240p Dream.
 
-UPDATE FROM AN OLDER VERSION
-----------------------------
-1. Download and unzip the new version.
-2. Copy the new 240p Dream folder over Hdd1:\Emulators\240p Dream\. Keep your
-   roms, system, config and data folders, and do not replace salvia.cfg,
-   retropad.ini, default.xml or stickasdpad.ini if you changed them.
-3. Replace t240.xex in the folder your launch.ini uses (for example
-   Hdd1:\plugins\t240.xex). This step is needed for Detect from controller.
-4. Optional: copy the new T240Combo folder over
-   Hdd1:\AuroraLaunch\User\Scripts\Utility\T240Combo\.
-5. Reboot the console.
+UPDATING FROM AN OLDER VERSION
+------------------------------
+Use the installer and click "Install / Update", or follow the manual steps
+above and replace the old files. If you copy by hand, do not delete or replace
+your roms, system, config or data folders, and keep your own salvia.cfg,
+retropad.ini, default.xml and stickasdpad.ini if you changed them. Your games,
+saves, settings and button combination stay as they are. The new t240.xex is
+needed for "Detect from controller".
 
-Your ROMs, BIOS, saves, settings and custom button combination are kept.
+HOW TO USE IT
+-------------
+- Open Aurora and start 240p Dream. Inside it, Options > Video should say:
+      Plugin t240.xex: Active
+- In the game list: press X or START on a game to scrape its cover and
+  description, rename it or delete it.
+- Inside a game: Select + Y opens or closes the menu. LB + RB + LT + RT leaves
+  the game and returns to the 480i menu.
+- The 240p Dream menu starts in English; change the language in Options.
+  The "Stick as D-pad" option is in Options > Input and is off by default.
 
-HOW TO PLAY
------------
-- X or START on a game: open game actions (scrape, rename, delete).
-- Select + Y inside a game: open or close the menu.
-- LB + RB + LT + RT inside a game: go back to the 480i menu.
-- Original Xbox 360 / XBLA games: LT + RT + L3 + R3 switches between 2560x240
-  and 480i (or use your custom combination).
-- The 240p Dream menu starts in English; change it in Options.
-- "Stick as D-pad" is in Options > Input and is OFF by default.
-- Scraping: press X or START on a game, choose Scrape, search by name and pick
-  the right result. Covers and text update right away.
+CHANGE THE BUTTONS FOR ORIGINAL XBOX 360 / XBLA GAMES
+-----------------------------------------------------
+The default combination is LT + RT + L3 + R3. To change it, open Aurora, press
+Back, open Scripts and run T240Combo:
 
-CHANGE THE BUTTONS (ORIGINAL XBOX 360 / XBLA GAMES ONLY)
---------------------------------------------------------
-On the console, in Aurora press Back and open Scripts, then run T240Combo.
-You have four options:
+1. "Detect from controller" (easiest): tap A to close the message, then hold
+   all the buttons you want for one second and release them. It is saved and
+   works right away. This needs the new t240.xex v3.2 included in this release.
+2. "Choose from list" or "Create custom combo": pick one of 8 ready-made
+   combinations or type your own (for example START BACK or X+Y).
+3. Or edit Hdd1:\t240.ini with Notepad and put a line like:
 
-1. "Detect from controller" (the easiest one):
-   - Choose it. A message tells you what to do.
-   - Tap A briefly to close the message.
-   - Press and hold ALL the buttons of your combination at the same time for
-     about 1 second. For example: START + BACK, or every button you want on
-     your arcade stick.
-   - Release them. T240Combo detects them, shows the result and saves it.
-   - Short taps are ignored, so normal presses do not save by accident.
+       combo=START+BACK
 
-2. "Choose from list": pick one of 8 ready-made combinations.
+Valid names: A B X Y LB RB LT RT BACK START L3 R3 UP DOWN LEFT RIGHT. Join
+them with +. Any combination works, even one button. If the file is missing or
+has a mistake, LT + RT + L3 + R3 is used.
 
-3. "Create custom combo": type the buttons with the console keyboard, for
-   example START BACK, X+Y, A B LB RB.
+T240Combo starts in English and can be switched to 16 languages from its own
+menu. The language only changes T240Combo. This shortcut only works in original
+Xbox 360 and Xbox Live Arcade games; inside 240p Dream the menu keeps its own
+buttons.
 
-4. "Language: English": switch T240Combo to any of its 16 languages. The
-   language is saved in Hdd1:\t240_combo.ini and only changes T240Combo.
-
-With Notepad:
-- Edit Hdd1:\t240.ini and add a line such as: combo=START+BACK
-- Valid names: A B X Y LB RB LT RT BACK START L3 R3 UP DOWN LEFT RIGHT.
-- Aliases: SELECT (same as BACK), DU/DD/DL/DR (D-pad up/down/left/right).
-- Join buttons with +. Any combination works, even a single button.
-- If the file is missing or has a mistake, LT + RT + L3 + R3 is used.
-- The plugin reads the file again every 5 seconds, with no reboot needed.
-
-T240Combo uses two temporary files while detecting (Hdd1:\t240_learn.ini
-and Hdd1:\t240_learn.txt) and deletes them when done. It never touches
-launch.ini.
-
-STEALTH SERVER
---------------
-240p Dream does NOT work while a stealth server is active. Turn it off before
-opening 240p Dream or the console may shut down when a game starts. The menu
-shows "Stealth Server: OFF" in green or "Stealth Server: ON" in red.
-
-t240.xex v3.2 still works with stealth in original Xbox 360 / XBLA games.
-
-Aurora Toggle xbGuard v3 (in the Toggle_xbGuard folder of the ZIP) turns the
-stealth server off for 240p and puts it back in the same slot later:
-    https://github.com/Tupapa2712/Aurora-Toggle-xbGuard
+GOOD TO KNOW
+------------
+- Stealth server: 240p Dream does not work while a stealth server is active.
+  Turn it off before opening 240p Dream or the console may turn off when a game
+  starts. t240.xex itself still works with stealth in original Xbox 360 and
+  XBLA games. To turn stealth off and on easily, use Toggle_xbGuard (included).
+- No ROMs, BIOS files or passwords are included.
+- Check the files (optional): SHA256SUMS.txt inside the ZIP lists the SHA-256
+  of every file.
 
 IF SOMETHING DOES NOT WORK
 --------------------------
-- No picture / TV does not accept 240p: use an SD cable (not HDMI), set the
-  cable switch to TV and set the console to 480i. On a PAL TV, if 288p is not
-  accepted, the plugin tries 240p at 50 Hz and then 240p at 60 Hz.
-- 240p does not turn on: check Options > Video says Plugin t240.xex: Active.
-  Also check launch.ini has plugin4 = Hdd:\plugins\t240.xex (or your slot)
-  and that the file is at Hdd1:\plugins\t240.xex.
+- No picture or the TV does not accept 240p: use an SD cable, set the switch on
+  the cable to TV and set the console to 480i.
+- 240p does not turn on: open Options > Video in 240p Dream and check that it
+  says Plugin t240.xex: Active. If not, check that launch.ini loads
+  Hdd:\plugins\t240.xex and that the file is really at Hdd1:\plugins\t240.xex.
 - "Detect from controller" says t240.xex did not answer: the console still has
-  an older plugin loaded. Copy the new t240.xex v3.2 to Hdd1:\plugins\t240.xex
-  and reboot. Meanwhile use Choose from list or Create custom combo.
+  an older plugin. Install the new t240.xex v3.2 and reboot. In the meantime
+  use Choose from list or Create custom combo.
 - "Detect from controller" says no combo was detected: tap A to close the
-  message, then press and hold ALL your buttons together for one full second.
-- Button combination does nothing: check Hdd1:\t240.ini for a wrong button
-  name, or use T240Combo to pick a valid one.
-- Console shuts down when a game starts: turn off the stealth server first.
-- Picture size looks wrong: use the per-game video options in 240p Dream or
-  choose another preset in Options > Video.
+  message, then press and hold all your buttons together for one full second.
+- The console turns off when starting a game: turn off your stealth server
+  first.
 
 SUPPORT THE PROJECT
 -------------------
@@ -162,5 +162,7 @@ ports for PlayStation 3, Wii U and original Xbox on Ko-fi:
     https://ko-fi.com/tupapa2712
 
 Made with the assistance of DeepSeek.
-No ROMs, no BIOS and no credentials are included.
+240p Dream is a CRT-focused fork of Salvia 360 by danibiker, under the GNU AGPL
+v3.0 license. t240.xex and T240Combo by tupapa2712.
+No ROMs, BIOS files or credentials are included.
 ================================================================================
