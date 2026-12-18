@@ -2,8 +2,15 @@
  240p Dream - Instalador para PC
 ======================================================================
 
+DESCARGA
+--------
+Puedes descargar 240pDream_Installer.exe desde la ultima release:
+    https://github.com/Tupapa2712/xbox360-240p-plugin/releases/latest
+Tambien esta en la carpeta Installer de la copia local del proyecto.
+
 Forma facil de instalar o actualizar 240p Dream y el plugin t240.xex
-desde el ordenador, sin copiar archivos a mano.
+desde el ordenador, sin copiar archivos a mano. Es una opcion mas,
+ademas de la instalacion manual con el ZIP.
 
 COMO SE USA
 -----------

@@ -24,6 +24,17 @@ This release updates **`t240.xex`** and adds an easy button editor for the conso
 
 - `240p-Dream-v3.2-Complete-NoROMs-NoBIOS.zip` — everything you need: `240p Dream`, `t240.xex`, `T240Combo` and `Toggle_xbGuard`.
 - `t240.xex` — only the plugin, if you just want to replace the old one.
+- `240pDream_Installer.exe` — the easy PC installer, another way to install or update besides copying the files by hand. It can download this release from GitHub or use the ZIP you already downloaded. Just run it and follow the steps. Direct link: https://github.com/Tupapa2712/xbox360-240p-plugin/releases/latest/download/240pDream_Installer.exe
+
+### Even easier: use the PC installer (optional)
+
+1. Download and run `240pDream_Installer.exe`.
+2. Choose your console mod type (for most RGH/JTAG consoles, leave the first option). **Peer Pressure is shown in red and is experimental**; use it at your own risk.
+3. Choose where to install (the console's drive on your PC, or the console through FTP) and the source (**GitHub** for the latest release, or your **local ZIP**).
+4. Click **Check versions**, then **Read plugins**, choose a free slot for `t240.xex` (or leave Automatic), and click **Install / Update**.
+5. Reboot the console.
+
+It keeps your ROMs, saves and settings safe, installs `T240Combo` for you, and saves a copy of `launch.ini` before touching it. Spanish guide: `installer/README.txt` on the project page.
 
 ## Update from an older version (easy steps)
 
@@ -77,6 +88,7 @@ Full guide: [`README.md`](https://github.com/Tupapa2712/xbox360-240p-plugin#read
 | `t240.xex` (v3.2) | `167,936` B | `8ABE213C0F787CE930CFC8D642FB09310718EE7DAF2CC06BB36D858196C6742D` |
 | `default.xex` (240p Dream v3.1.1) | `8,232,960` B | `1DCE609858F37AA775DA33A5BC3A0F231ACF0C6BA3251ED1B357DB213B935D95` |
 | `T240Combo\Main.lua` (v3.2) | `48,898` B | `EE20B5760A70D714FF5A72EEB633295654EF42C81719ABC3AD06B256E8DB5018` |
+| `240pDream_Installer.exe` | `50,369,414` B | `6B9DFEBE156AB90FC9409B21F237836C024C9F5A2347BBFCD216192052244E31` |
 
 Previous release: **v3.1.1** — `240p-Dream-v3.1.1-Complete-NoROMs-NoBIOS.zip` (`471,806,568` B) — `E9DEDDF11DEF8D0E03E3EF22F7ED5E21852AB95F3C80F1D73E8861633D52D21D`
 

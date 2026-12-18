@@ -47,12 +47,15 @@ Download the latest release from GitHub:
 
 **https://github.com/Tupapa2712/xbox360-240p-plugin/releases/latest**
 
-Look for these two files:
+Look for these files:
 
 | File | What it is |
 |---|---|
 | `240p-Dream-v3.2-Complete-NoROMs-NoBIOS.zip` | Everything: the emulators, `t240.xex`, T240Combo and Toggle_xbGuard |
 | `t240.xex` | Only the plugin, if you just want to replace the old one |
+| `240pDream_Installer.exe` | The easy PC installer, if you prefer not to copy files by hand |
+
+Direct download of the PC installer: **https://github.com/Tupapa2712/xbox360-240p-plugin/releases/latest/download/240pDream_Installer.exe**
 
 ---
 
@@ -93,7 +96,7 @@ You can copy the files with any FTP program, or with the **PC installer** descri
 
 ### Easier install from a PC (optional)
 
-The Windows program **`240pDream_Installer.exe`** (or **`Instalar_240pDream.bat`**) does the copying for you. It is available on the project page (and in `Installer` in the local project folder).
+The Windows program **`240pDream_Installer.exe`** (or **`Instalar_240pDream.bat`**) does the copying for you. Download it from the release page (**https://github.com/Tupapa2712/xbox360-240p-plugin/releases/latest/download/240pDream_Installer.exe**); it is also in `Installer` in the local project folder.
 
 1. Run `240pDream_Installer.exe`.
 2. Choose your mod type (for most RGH/JTAG consoles, leave the first option). **Peer Pressure is experimental** — it is shown in red and asks you to confirm; use it at your own risk.
@@ -222,6 +225,7 @@ Removed in v3.1 after real-console testing: very wide 1:1 modes (the Xbox 360's 
 | `t240.xex` (v3.2) | `167,936` B | `8ABE213C0F787CE930CFC8D642FB09310718EE7DAF2CC06BB36D858196C6742D` |
 | `default.xex` (240p Dream v3.1.1) | `8,232,960` B | `1DCE609858F37AA775DA33A5BC3A0F231ACF0C6BA3251ED1B357DB213B935D95` |
 | `T240Combo\Main.lua` (v3.2) | `48,898` B | `EE20B5760A70D714FF5A72EEB633295654EF42C81719ABC3AD06B256E8DB5018` |
+| `240pDream_Installer.exe` | `50,369,414` B | `6B9DFEBE156AB90FC9409B21F237836C024C9F5A2347BBFCD216192052244E31` |
 
 Previous releases:
 
