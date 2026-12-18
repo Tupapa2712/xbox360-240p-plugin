@@ -27,12 +27,16 @@ COMO SE USA
      PPLoader para cargar plugins. NO ha sido verificado con t240.xex:
      puede ser inestable, no cargar o chocar con los parches del softmod.
      Usalo bajo tu propio riesgo; el instalador pide confirmacion.
-     Detalles de PPLoader: lee pploader.ini de Usb: y si no existe de
-     Hdd: (solo al arrancar, asi que hay que reiniciar); claves
-     Plugin1..Plugin5; las rutas se escriben como Hdd:\plugins\t240.xex
-     (PPLoader crea el alias Hdd: = particion 1, y Usb:/Usb0: = Mass0);
-     t240.xex es sysdll igual que los plugins de PPLoader y su direccion
-     base (0x81E00000) no choca con la de pploader.xex (0x91F00000).
+     Detalles de PPLoader (comprobados con su codigo v1.2): lee pploader.ini
+     de Usb: y si no existe de Hdd: (solo al arrancar, asi que hay que
+     reiniciar); seccion [Plugins] y claves Plugin1..Plugin5; las rutas se
+     escriben como Hdd:\plugins\t240.xex (PPLoader crea el alias
+     Hdd: = particion 1, y Usb:/Usb0: = Mass0); t240.xex es sysdll igual
+     que los plugins de PPLoader. Si no existe pploader.ini, PPLoader crea
+     uno por defecto con Plugin1 = Hdd:\PeerPressure\xbdm.xex (su xbdm
+     parcheado); el instalador crea ese mismo contenido y anade t240.xex
+     en Plugin2. Si ya existe, lo conserva y anade t240.xex en el siguiente
+     hueco libre.
 3. Elige el destino:
    - Un disco/unidad montada en este PC (la raiz de Hdd1), o
    - Por FTP: IP de la Xbox, usuario y clave.

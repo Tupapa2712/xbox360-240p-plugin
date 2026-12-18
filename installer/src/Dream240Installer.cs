@@ -1043,11 +1043,15 @@ namespace Dream240Installer
         static string[] ParseSlotValues(string text)
         {
             var cur = new string[6];
-            foreach (Match m in Regex.Matches(text ?? "", @"(?im)^\s*plugin([1-5])\s*=\s*(.*)$"))
+            /* Se quitan los CR y se limita el espacio a espacios/tabuladores:
+             * asi las lineas vacias tipo "Plugin2 = " que crea PPLoader se leen
+             * como hueco libre y el regex no se come el salto de linea. */
+            string norm = (text ?? "").Replace("\r", "");
+            foreach (Match m in Regex.Matches(norm, @"(?im)^[ \t]*plugin([1-5])[ \t]*=[ \t]*(.*)$"))
             {
                 int n = int.Parse(m.Groups[1].Value);
-                string v = m.Groups[2].Value.Trim();
-                if (v.Length > 0 && !v.StartsWith(";")) cur[n] = v;
+                string v = m.Groups[2].Value.Trim(' ', '\t');
+                if (v.Length > 0 && !v.StartsWith(";") && !v.StartsWith("#")) cur[n] = v;
             }
             return cur;
         }
@@ -1079,38 +1083,77 @@ namespace Dream240Installer
             return true;
         }
 
+        /* PPLoader crea por su cuenta un pploader.ini por defecto cuando no
+         * encuentra ninguno: [Plugins] con Plugin1 = Hdd:\PeerPressure\xbdm.xex
+         * (su xbdm parcheado). Si el instalador va a crear el archivo desde
+         * cero, empezamos con ese mismo contenido para no quitarle ese plugin;
+         * t240.xex se anade despues en el siguiente hueco libre. */
+        static string PrepareIniText(string text, bool pp)
+        {
+            if (pp && string.IsNullOrWhiteSpace(text))
+                return "[Plugins]\r\nPlugin1 = Hdd:\\PeerPressure\\xbdm.xex\r\n";
+            return text ?? "";
+        }
+
         static string RegisterPlugin(string text, string pluginRel, string iniName, int forcedSlot, Action<string> log, out bool changed)
         {
             changed = false;
             int slot; string err;
             if (!ResolveSlot(text, forcedSlot, out slot, out err)) { log(err); return text; }
             string newLine = "plugin" + slot + " = Hdd:\\" + pluginRel.Replace('/', '\\');
-            var lines = (text ?? "").Replace("\r\n", "\n").Split('\n').ToList();
+            string src = text ?? "";
+            string nl = src.Contains("\r\n") ? "\r\n" : "\n";
+            var lines = src.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').ToList();
+
+            /* Quita cualquier linea previa que apunte a t240.xex (evita duplicados
+             * si estaba en otro hueco o con otra capitalizacion). */
             for (int i = lines.Count - 1; i >= 0; i--)
-                if (Regex.IsMatch(lines[i], @"^\s*plugin[1-5]\s*=.*t240\.xex", RegexOptions.IgnoreCase))
-                {
+                if (Regex.IsMatch(lines[i], @"^[ \t]*plugin[1-5][ \t]*=.*t240\.xex", RegexOptions.IgnoreCase))
                     lines.RemoveAt(i);
-                }
-            int idx = -1;
+
+            int secIdx = -1;
             for (int i = 0; i < lines.Count; i++)
-                if (Regex.IsMatch(lines[i].Trim(), @"^\[plugins\]$", RegexOptions.IgnoreCase)) { idx = i; break; }
-            if (idx >= 0)
+                if (Regex.IsMatch(lines[i].Trim(), @"^\[plugins\]$", RegexOptions.IgnoreCase)) { secIdx = i; break; }
+
+            if (secIdx < 0)
             {
-                lines.Insert(idx + 1, newLine);
-            }
-            else if (string.Join("\n", lines).Trim().Length == 0)
-            {
-                lines = new List<string> { "[Plugins]", newLine };
-            }
-            else
-            {
-                lines.Add("");
+                while (lines.Count > 0 && lines[lines.Count - 1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
+                if (lines.Count > 0) lines.Add("");
                 lines.Add("[Plugins]");
                 lines.Add(newLine);
             }
-            string nl = (text ?? "").Contains("\r\n") ? "\r\n" : "\n";
+            else
+            {
+                /* Limite de la seccion [Plugins]: la siguiente seccion [..] o el final. */
+                int endIdx = lines.Count;
+                for (int i = secIdx + 1; i < lines.Count; i++)
+                    if (lines[i].TrimStart().StartsWith("[")) { endIdx = i; break; }
+
+                /* Si el hueco elegido ya tenia una linea (por ejemplo las plantillas
+                 * vacias "Plugin2 = " que crea PPLoader), se sustituye en su sitio
+                 * para que no quede despues una linea vacia del mismo plugin que
+                 * pise a t240.xex al leer PPLoader el archivo. */
+                int insertAt = -1;
+                for (int i = endIdx - 1; i > secIdx; i--)
+                {
+                    if (Regex.IsMatch(lines[i], @"^[ \t]*plugin" + slot + @"[ \t]*=", RegexOptions.IgnoreCase))
+                    {
+                        lines.RemoveAt(i);
+                        insertAt = i;
+                    }
+                }
+                if (insertAt < 0)
+                {
+                    /* Hueco nuevo: despues de la ultima linea pluginN de la seccion. */
+                    insertAt = secIdx + 1;
+                    for (int i = endIdx - 1; i > secIdx; i--)
+                        if (Regex.IsMatch(lines[i], @"^[ \t]*plugin[1-5][ \t]*=", RegexOptions.IgnoreCase)) { insertAt = i + 1; break; }
+                }
+                lines.Insert(insertAt, newLine);
+            }
+
             string result = string.Join(nl, lines);
-            changed = !string.Equals(text ?? "", result, StringComparison.Ordinal);
+            changed = !string.Equals(src, result, StringComparison.Ordinal);
             if (changed)
                 log("Registrado en " + iniName + " (plugin" + slot + "): " + newLine);
             else
@@ -1267,7 +1310,7 @@ namespace Dream240Installer
                 Log(iniName + ": " + (useFtp ? LAbs(iniName) : LLocal(iniName)));
                 bool launchExists = LExists(iniName);
                 byte[] launchBytes = launchExists ? LRead(iniName) : null;
-                string launchText = launchExists ? DecodeText(launchBytes) : "";
+                string launchText = PrepareIniText(launchExists ? DecodeText(launchBytes) : "", optPP);
                 string pluginRel = FindPluginRelFromLaunch(launchText) ?? "plugins/t240.xex";
                 if (optPluginOn && pluginBytes != null)
                 {
