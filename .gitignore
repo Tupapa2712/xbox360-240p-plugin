@@ -28,6 +28,10 @@ Release/
 !240p-dream/prebuilt/Snes9x.xex
 !240p-dream/prebuilt/Nestopia.xex
 
+# .NET build folders (PC installer)
+installer/bin/
+installer/obj/
+
 # Release staging & local backups
 backup_*/
 release-*/

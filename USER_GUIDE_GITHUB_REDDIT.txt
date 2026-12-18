@@ -1,145 +1,179 @@
 ================================================================================
- 240p DREAM v3.1 - USER GUIDE
- 240p native on Xbox 360 + t240.xex v3.1
+ 240p DREAM v3.2 - EASY USER GUIDE
+ Real 240p on Xbox 360 + t240.xex v3.2
 ================================================================================
 
-WHAT'S NEW IN 3.1
------------------
-In one line: 3.1 is a SwitchRes for the Xbox 360. SwitchRes is the tool that
-finds, game by game, the exact video mode the original hardware used. Until
-3.0 the console used one fixed 240p mode for everything; from 3.1 on it picks
-the right mode for each game by itself.
-
-- The right mode for each game, chosen automatically: real number of lines
-  (224, 240, 256 or 288) and the right refresh (60 Hz NTSC, 50 Hz PAL).
-- Five screen presets for CRT TVs and monitors in Options > Video: NTSC, PAL,
-  Generic 15 kHz, Arcade 15 kHz, Arcade 15 kHz EX, plus a custom range.
-- Real PAL: 288p at 50 Hz, with 240p at 50 Hz as a fallback.
-- Adjust the picture of each game (height, width, position) and it is saved.
-- The analog stick can work as a D-pad. It is OFF by default: turn it on in
-  Options > Entrada > "Stick as D-pad (all controllers)" (or per controller).
-- All 33 emulators rebuilt with the new interface: Xbox Green look, tidy
-  bottom bar and new menus.
-- All 16 languages complete, with no text cut off at the edges of the CRT.
-- Stealth status always on screen: "Stealth Server: OFF" in green or
-  "Stealth Server: ON" in red, with a reminder to use Aurora Toggle xbGuard.
-- Handhelds look the way they should: GBA at its real 3:2 shape (480x160)
-  instead of stretched across the screen.
-- Cleaner, simpler menus.
-- Everything from 3.0 is still here: automatic resolution, scraping,
-  per-game options and easy overwrite updates.
-
-REMOVED AFTER TESTING ON REAL HARDWARE
---------------------------------------
-- Wide 1:1 modes (1280/1920/2560 pixels wide): in SD a CRT only receives 640
-  pixels per line, so anything wider gets squeezed and cannot line up.
-  640/320/256 wide and 288p PAL work.
-- Arcade OSD (separate calibration screen): unreliable and unnecessary, the
-  picture is adjusted in the normal video options.
-- Nova 240p theme: v3.1 keeps the single Xbox Green look.
+WHAT'S NEW IN 3.2 (PLAIN WORDS)
+-------------------------------
+- Choose your own button combination for original Xbox 360 / XBLA games.
+  You can detect it from your controller, pick one from a list, type it, or
+  edit Hdd1:\t240.ini. The default is still LT + RT + L3 + R3.
+- T240Combo: open it from Aurora's Scripts menu. It has four options:
+  "Detect from controller", "Choose from list" (8 ready-made combinations),
+  "Create custom combo" (type the buttons) and "Language" (16 languages,
+  English by default).
+- "Detect from controller": tap A to close the message, then press and hold
+  the buttons you want for about 1 second. Works with any buttons on your
+  pad, including arcade sticks and third-party controllers used with
+  AnyLink360. Short taps are ignored on purpose. Needs the new t240.xex v3.2
+  (included); if an older plugin is loaded, T240Combo tells you clearly.
+- AnyLink360: if you use it for Bluetooth or USB controllers, your
+  controllers now work in 240p Dream, in original / XBLA games, and in
+  T240Combo detection. No setup needed.
+- Brightness: t240.xex now respects the brightness and black level you set on
+  the console, so the picture no longer looks too bright or washed out.
+- Everything from 3.1 and 3.1.1 is included.
 
 WHAT IS THIS?
 -------------
 240p Dream lets you play retro emulators on an Xbox 360 connected to a CRT TV
-with real 240p output: no flicker, real scanlines and sharp pixels.
+with real 240p: a sharp, steady picture with real scanlines.
 
-It also includes t240.xex, a plugin that enables 240p in native Xbox 360 and
-XBLA games.
+The download also includes t240.xex, a small file that turns on 240p in
+original Xbox 360 and Xbox Live Arcade (XBLA) games.
 
-REQUIREMENTS
-------------
-- Xbox 360 with RGH or BadUpdate (kernel 17559).
-- CRT TV connected with S-Video, Component, SCART or AV.
-- Console set to 480i.
-- DashLaunch and Aurora.
-
-INSTALL FROM SCRATCH
---------------------
-1. Copy t240.xex to Hdd:\AuroraLaunch\Plugins\.
-2. Add it to a free plugin slot in launch.ini, for example:
-      plugin3 = Hdd:\AuroraLaunch\Plugins\t240.xex
-3. Reboot the console.
-4. Extract 240p Dream to Hdd:\Emulators\240p Dream\.
-5. Put your games in roms\<system>\ and your BIOS files in system\.
-6. Open 240p Dream from Aurora.
-
-UPDATE
-------
-1. Download the new version.
-2. Overwrite your 240p Dream folder with the new one.
-3. Replace t240.xex in the folder used by launch.ini.
-4. Reboot the console.
-
-You keep your ROMs, BIOS, saves and settings.
-
-CONTROLS
---------
-- X or START on a game: open game actions.
-- Select + Y in-game: open or close the menu.
-- LB + RB + LT + RT: exit to the 480i menu.
-- LT + RT + L3 + R3 in native/XBLA games: toggle 2560x240 and 480i.
-
-VIDEO AND PAL
+WHAT YOU NEED
 -------------
-- NTSC games use 240p.
-- PAL games can use real 288p at 50 Hz.
-- Horizontal resolution is chosen automatically per game.
-- You can change the resolution in Video Settings and Core Options.
+- Xbox 360 with RGH, JTAG, BadUpdate or another mod that can run DashLaunch
+  and Aurora.
+- DashLaunch and Aurora installed.
+- CRT TV connected with an SD cable: AV, SCART, S-Video or Component. HDMI
+  does not work for 240p.
+- Console set to 480i.
+- HDD1 (the internal drive).
+- Your own games and BIOS files (they are not included).
 
-GAME ACTIONS AND SCRAPING
--------------------------
-Press X or START on a game to:
-- Scrape this game.
-- Change the search name.
-- Delete scraped data.
-- Delete the ROM.
+INSTALL FOR THE FIRST TIME (STEP BY STEP)
+-----------------------------------------
+1. Unzip the download. You will see:
+   - 240p Dream  (the emulators)
+   - T240Combo   (the button helper for Aurora, recommended)
+   - Toggle_xbGuard (turns off a stealth server, if you use one)
+2. Copy the 240p Dream folder to Hdd1:\Emulators\.
+   It must end up as: Hdd1:\Emulators\240p Dream\default.xex
+3. Copy t240.xex (inside 240p Dream\plugin\) to Hdd1:\plugins\.
+   Create the plugins folder if it does not exist.
+4. Open launch.ini at the root of Hdd1: with Notepad. In [Plugins], add the
+   plugin in a free slot, for example:
+       plugin4 = Hdd:\plugins\t240.xex
+   Use any free slot from plugin1 to plugin5. Do not change lines that belong
+   to other plugins. Save the file.
+5. Recommended: copy T240Combo to:
+       Hdd1:\AuroraLaunch\User\Scripts\Utility\T240Combo\
+   (or Hdd1:\Aurora\Scripts\T240Combo\ if your Aurora is in Hdd1:\Aurora)
+6. Put your games in Hdd1:\Emulators\240p Dream\roms\<system>\ and your BIOS
+   files in Hdd1:\Emulators\240p Dream\system\.
+7. Reboot the console. Open Aurora, then open 240p Dream.
+8. Check Options > Video inside 240p Dream. It should say:
+       Plugin t240.xex: Active
 
-The scraper can search by name and show results with covers. Select one result
-and the game is scraped with that exact match. Covers and text refresh
-immediately.
+UPDATE FROM AN OLDER VERSION
+----------------------------
+1. Download and unzip the new version.
+2. Copy the new 240p Dream folder over Hdd1:\Emulators\240p Dream\. Keep your
+   roms, system, config and data folders, and do not replace salvia.cfg,
+   retropad.ini, default.xml or stickasdpad.ini if you changed them.
+3. Replace t240.xex in the folder your launch.ini uses (for example
+   Hdd1:\plugins\t240.xex). This step is needed for Detect from controller.
+4. Optional: copy the new T240Combo folder over
+   Hdd1:\AuroraLaunch\User\Scripts\Utility\T240Combo\.
+5. Reboot the console.
 
-The menu language is English by default. You can change it in Options.
+Your ROMs, BIOS, saves, settings and custom button combination are kept.
 
-NATIVE XBOX 360 AND XBLA
-------------------------
-1. Start the game from Aurora in 480i.
-2. Press LT + RT + L3 + R3 to switch to 2560x240.
-3. If a loading screen or menu gets stuck in 240p, switch back to 480i,
-   continue, and switch to 240p again when gameplay resumes.
+HOW TO PLAY
+-----------
+- X or START on a game: open game actions (scrape, rename, delete).
+- Select + Y inside a game: open or close the menu.
+- LB + RB + LT + RT inside a game: go back to the 480i menu.
+- Original Xbox 360 / XBLA games: LT + RT + L3 + R3 switches between 2560x240
+  and 480i (or use your custom combination).
+- The 240p Dream menu starts in English; change it in Options.
+- "Stick as D-pad" is in Options > Input and is OFF by default.
+- Scraping: press X or START on a game, choose Scrape, search by name and pick
+  the right result. Covers and text update right away.
 
-IMPORTANT: STEALTH
-------------------
-240p Dream is NOT compatible with stealth servers for now.
-Disable your stealth plugin in launch.ini before opening it or the console
-will shut down.
+CHANGE THE BUTTONS (ORIGINAL XBOX 360 / XBLA GAMES ONLY)
+--------------------------------------------------------
+On the console, in Aurora press Back and open Scripts, then run T240Combo.
+You have four options:
 
-The menu shows the current state: "Stealth Server: OFF" in green or
-"Stealth Server: ON" in red. When it is on, it recommends
-Aurora Toggle xbGuard.
+1. "Detect from controller" (the easiest one):
+   - Choose it. A message tells you what to do.
+   - Tap A briefly to close the message.
+   - Press and hold ALL the buttons of your combination at the same time for
+     about 1 second. For example: START + BACK, or every button you want on
+     your arcade stick.
+   - Release them. T240Combo detects them, shows the result and saves it.
+   - Short taps are ignored, so normal presses do not save by accident.
 
-Aurora Toggle xbGuard v3 is the companion script and comes inside this ZIP, in
-the Toggle_xbGuard folder. It disables and restores the server from Aurora:
-https://github.com/Tupapa2712/Aurora-Toggle-xbGuard
-It finds the server in any plugin1..plugin5 slot, keeps all other plugins
-and restores the exact same slot when you enable it again.
+2. "Choose from list": pick one of 8 ready-made combinations.
 
-t240.xex v3.1 still works with stealth for native Xbox 360 and XBLA games.
+3. "Create custom combo": type the buttons with the console keyboard, for
+   example START BACK, X+Y, A B LB RB.
 
-TROUBLESHOOTING
----------------
-If 240p does not activate:
-- Use an analog SD cable, not HDMI.
-- Set the cable switch to TV.
-- Set the console to 480i.
-- Check Options -> Video shows: Plugin t240.xex: Active.
-- On a PAL TV, if 288p is not accepted, the plugin falls back to 240p@50 and
-  then 240p@60.
+4. "Language: English": switch T240Combo to any of its 16 languages. The
+   language is saved in Hdd1:\t240_combo.ini and only changes T240Combo.
 
-CREDITS
--------
-- t240.xex: open-source Xbox 360 240p plugin by tupapa2712.
-- 240p Dream: CRT-focused fork of Salvia 360 by danibiker (GNU AGPL v3.0).
+With Notepad:
+- Edit Hdd1:\t240.ini and add a line such as: combo=START+BACK
+- Valid names: A B X Y LB RB LT RT BACK START L3 R3 UP DOWN LEFT RIGHT.
+- Aliases: SELECT (same as BACK), DU/DD/DL/DR (D-pad up/down/left/right).
+- Join buttons with +. Any combination works, even a single button.
+- If the file is missing or has a mistake, LT + RT + L3 + R3 is used.
+- The plugin reads the file again every 5 seconds, with no reboot needed.
+
+T240Combo uses two temporary files while detecting (Hdd1:\t240_learn.ini
+and Hdd1:\t240_learn.txt) and deletes them when done. It never touches
+launch.ini.
+
+ANYLINK360 (OTHER CONTROLLER BRANDS)
+------------------------------------
+If AnyLink360 is in launch.ini, leave it as it is. Third-party Bluetooth/USB
+controllers work in 240p Dream, in original / XBLA games, and are also seen
+by "Detect from controller". Games you excluded in AnyLink's exceptions.ini
+stay excluded.
+
+STEALTH SERVER
+--------------
+240p Dream does NOT work while a stealth server is active. Turn it off before
+opening 240p Dream or the console may shut down when a game starts. The menu
+shows "Stealth Server: OFF" in green or "Stealth Server: ON" in red.
+
+t240.xex v3.2 still works with stealth in original Xbox 360 / XBLA games.
+
+Aurora Toggle xbGuard v3 (in the Toggle_xbGuard folder of the ZIP) turns the
+stealth server off for 240p and puts it back in the same slot later:
+    https://github.com/Tupapa2712/Aurora-Toggle-xbGuard
+
+IF SOMETHING DOES NOT WORK
+--------------------------
+- No picture / TV does not accept 240p: use an SD cable (not HDMI), set the
+  cable switch to TV and set the console to 480i. On a PAL TV, if 288p is not
+  accepted, the plugin tries 240p at 50 Hz and then 240p at 60 Hz.
+- 240p does not turn on: check Options > Video says Plugin t240.xex: Active.
+  Also check launch.ini has plugin4 = Hdd:\plugins\t240.xex (or your slot)
+  and that the file is at Hdd1:\plugins\t240.xex.
+- "Detect from controller" says t240.xex did not answer: the console still has
+  an older plugin loaded. Copy the new t240.xex v3.2 to Hdd1:\plugins\t240.xex
+  and reboot. Meanwhile use Choose from list or Create custom combo.
+- "Detect from controller" says no combo was detected: tap A to close the
+  message, then press and hold ALL your buttons together for one full second.
+- Button combination does nothing: check Hdd1:\t240.ini for a wrong button
+  name, or use T240Combo to pick a valid one.
+- Other-brand controller does not respond: check AnyLink360 is still in
+  launch.ini, that the controller works in Aurora's menus and that the game
+  is not excluded in AnyLink's exceptions.ini.
+- Console shuts down when a game starts: turn off the stealth server first.
+- Picture size looks wrong: use the per-game video options in 240p Dream or
+  choose another preset in Options > Video.
+
+SUPPORT THE PROJECT
+-------------------
+If 240p Dream is useful to you, please consider supporting future updates and
+ports for PlayStation 3, Wii U and original Xbox on Ko-fi:
+    https://ko-fi.com/tupapa2712
 
 Made with the assistance of DeepSeek.
-No ROMs and no BIOS.
+No ROMs, no BIOS and no credentials are included.
 ================================================================================

@@ -1,5 +1,5 @@
 /*
- * 240p Dream & t240.xex (v3.1)
+ * 240p Dream & t240.xex (v3.2)
  * Desarrollado por: tupapa2712
  * "Por mÃƒÂ¡s que otros se basen en la lÃƒÂ³gica, los datos, la verdad y el conocimiento, yo sigo creyendo en mi mismo"
  */
@@ -85,7 +85,7 @@ typedef VOID  (*FN_MMIO_WR)(DWORD val, DWORD addr);
 
 #define DREAM_BEACON_MAGIC   0x53323430u /* 'S240' */
 #define DREAM_BEACON_VERSION 6u   /* v4 adds wide/geometry/modeline fields */
-#define PLUGIN_VERSION_HEX   0x00030100u /* v3.1 */
+#define PLUGIN_VERSION_HEX   0x00030200u /* v3.2 */
 
 #define DREAM_CMD_AUTO     0u
 #define DREAM_CMD_240P     1u
@@ -122,11 +122,17 @@ typedef struct _KPATCH {
     DWORD val;
 } KPATCH;
 
+/* v3.1 brightness fix (issue #2): HANA registers 0x26 and 0x28 are analog
+ * video levels (black level, brightness, contrast / DAC calibration), not
+ * timing.  They depend on the console model and on the user's "Black level"
+ * setting in the dashboard.  The old code forced hardcoded values from one
+ * console dump (both in these kernel tables and in hana_write_4), which made
+ * the image look brighter and discarded the user's setting until the next
+ * 240p switch.  We no longer patch or write those two registers at all: the
+ * kernel/dashboard keeps owning them and 240p only changes timings. */
 static const KPATCH g_patches_240p[] = {
     { 0x800582C8, 0x2601820C },
     { 0x800582CC, 0x23232323 },
-    { 0x8005968C, 0x83814068 },
-    { 0x80059694, 0x10B420FE },
     { 0x800D04C0, 0x392A0000 },
     { 0x800CF540, 0x60000000 },
     { 0x800CF544, 0x60000000 },
@@ -135,8 +141,6 @@ static const KPATCH g_patches_240p[] = {
 static const KPATCH g_patches_480i[] = {
     { 0x800582C8, 0x2651B20D },
     { 0x800582CC, 0x67672323 },
-    { 0x8005968C, 0x8381406A },
-    { 0x80059694, 0x10C420FF },
     { 0x800D04C0, 0x392A0001 },
     { 0x800CF540, 0x81610050 },
     { 0x800CF544, 0x556B4B6C },
@@ -176,12 +180,14 @@ static void hana_write_both(DWORD reg, DWORD val) {
     mmio_write(0x7938, orig7938);
 }
 
-static void hana_write_4(DWORD v15, DWORD v16, DWORD v26, DWORD v28) {
+/* Writes only the digital video timing registers (0x15/0x16) of the 240p or
+ * 480i mode.  HANA 0x26/0x28 (analog levels / black level) are intentionally
+ * left untouched so the console keeps its own calibration and the user's
+ * dashboard setting. */
+static void hana_write_2(DWORD v15, DWORD v16) {
     DWORD orig7938;
     hana_write_both(0x15u, v15);
     hana_write_both(0x16u, v16);
-    hana_write_both(0x26u, v26);
-    hana_write_both(0x28u, v28);
     orig7938 = mmio_read(0x7938);
     mmio_write(0x7938, orig7938 & ~1u);
     mmio_write(0x7910, 1u);
@@ -427,8 +433,8 @@ static void enable_240p_mode(int mode) {
         save_480i_mmio_snapshot();
     }
 
-    apply_patches(g_patches_240p, 7);
-    hana_write_4(0x2601820Cu, 0x23232323u, 0x83814068u, 0x10B420FEu);
+    apply_patches(g_patches_240p, 5);
+    hana_write_2(0x2601820Cu, 0x23232323u);
 
     g_sharp_applied = 0;
     sync_240p_mmio();
@@ -441,8 +447,8 @@ static void disable_240p(void) {
     LARGE_INTEGER_K delay20ms;
     delay20ms.QuadPart = -200000LL; /* 20ms (~1 NTSC frame) for clean interlaced sync latch */
 
-    apply_patches(g_patches_480i, 7);
-    hana_write_4(0x2651B20Du, 0x67672323u, 0x8381406Au, 0x10C420FFu);
+    apply_patches(g_patches_480i, 5);
+    hana_write_2(0x2651B20Du, 0x67672323u);
 
     r6584  = mmio_read(0x6584);
     r6594  = mmio_read(0x6594);
@@ -870,8 +876,8 @@ static void enable_wide_240p(int width, int height) {
 
     if (!is_240p_active()) save_480i_mmio_snapshot();
 
-    apply_patches(g_patches_240p, 7);
-    hana_write_4(0x2601820Cu, 0x23232323u, 0x83814068u, 0x10B420FEu);
+    apply_patches(g_patches_240p, 5);
+    hana_write_2(0x2601820Cu, 0x23232323u);
 
     p = pll_find_sel(m->clock_mhz, (m->clock_mhz == 54) ? g_wide_pll_sel : 0);
     wide_pll_apply(p);
@@ -958,8 +964,8 @@ static int enable_modeline_1to1(int width, int height) {
     }
     if (!is_240p_active()) save_480i_mmio_snapshot();
 
-    apply_patches(g_patches_240p, 7);
-    hana_write_4(0x2601820Cu, 0x23232323u, 0x83814068u, 0x10B420FEu);
+    apply_patches(g_patches_240p, 5);
+    hana_write_2(0x2601820Cu, 0x23232323u);
     wide_pll_apply(p);
 
     /* Vertical blanking.  For a real per-game line count the window is
@@ -1031,8 +1037,8 @@ static int enable_modeline_raw(int width, int height) {
     }
     if (!is_240p_active()) save_480i_mmio_snapshot();
 
-    apply_patches(g_patches_240p, 7);
-    hana_write_4(0x2601820Cu, 0x23232323u, 0x83814068u, 0x10B420FEu);
+    apply_patches(g_patches_240p, 5);
+    hana_write_2(0x2601820Cu, 0x23232323u);
     wide_pll_apply(p);
 
     if (g_crt_vactive >= 200 && g_crt_vactive <= 288) {
@@ -1333,7 +1339,7 @@ static void force_power_off(int touch_hana) {
         if (touch_hana) {
             disable_240p();
         } else {
-            apply_patches(g_patches_480i, 7);
+            apply_patches(g_patches_480i, 5);
             mmio_write(0x6010, 0x20C);
         }
     }
@@ -1530,7 +1536,7 @@ typedef struct _T240_LIVE {
 
 static volatile T240_LIVE g_live = {
     0x544C4956u, 0u,
-    0x2601820Cu, 0x00000000u, 0x83814068u, 0x10B420FEu,
+    0x2601820Cu, 0x00000000u, 0u, 0u, /* h26/h28 kept for layout, unused */
     0x20Bu, 0u, 0u, 1u, 0u, 0u, 0xFFFFFFFFu,
     0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u
 };
@@ -1604,6 +1610,344 @@ static void diag_line(const char *s)
     diag_write(s);
     diag_write("\r\n");
     g_diag_lines++;
+}
+
+/* ==================================================================
+ *  Combinacion de botones configurable (issue #1)
+ *
+ *  Se lee Hdd1:\t240.ini. Ejemplo:
+ *
+ *      ; comentario
+ *      combo=START+BACK
+ *
+ *  Botones: A B X Y LB RB LT RT BACK START L3 R3 UP DOWN LEFT RIGHT
+ *  (se pueden unir con '+').  Sin fichero, o si no reconoce ningun
+ *  boton, se mantiene la combinacion de siempre: LT+RT+L3+R3.
+ * ================================================================== */
+static WORD g_combo_btn = 0;
+static int  g_combo_lt  = 1;
+static int  g_combo_rt  = 1;
+static int  g_combo_diag = 0;
+
+static void combo_set_default(void)
+{
+    g_combo_btn = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
+    g_combo_lt = 1;
+    g_combo_rt = 1;
+}
+
+static char combo_upper(char c)
+{
+    if (c >= 'a' && c <= 'z') c = (char)(c - 32);
+    return c;
+}
+
+static int combo_equal(const char *s, int len, const char *tok)
+{
+    int i;
+    for (i = 0; i < len; i++) {
+        if (tok[i] == 0) return 0;
+        if (combo_upper(s[i]) != combo_upper(tok[i])) return 0;
+    }
+    return tok[len] == 0;
+}
+
+static int combo_token(const char *s, int len, WORD *btn, int *lt, int *rt)
+{
+    while (len > 0 && (*s == ' ' || *s == '\t')) { s++; len--; }
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t')) len--;
+    if (len <= 0) return 0;
+
+#define COMBO_IS(t) combo_equal(s, len, t)
+    if (COMBO_IS("LT")) { *lt = 1; return 1; }
+    if (COMBO_IS("RT")) { *rt = 1; return 1; }
+    if (COMBO_IS("LB")) { *btn |= XINPUT_GAMEPAD_LEFT_SHOULDER; return 1; }
+    if (COMBO_IS("RB")) { *btn |= XINPUT_GAMEPAD_RIGHT_SHOULDER; return 1; }
+    if (COMBO_IS("A"))  { *btn |= XINPUT_GAMEPAD_A; return 1; }
+    if (COMBO_IS("B"))  { *btn |= XINPUT_GAMEPAD_B; return 1; }
+    if (COMBO_IS("X"))  { *btn |= XINPUT_GAMEPAD_X; return 1; }
+    if (COMBO_IS("Y"))  { *btn |= XINPUT_GAMEPAD_Y; return 1; }
+    if (COMBO_IS("BACK") || COMBO_IS("SELECT")) { *btn |= XINPUT_GAMEPAD_BACK; return 1; }
+    if (COMBO_IS("START")) { *btn |= XINPUT_GAMEPAD_START; return 1; }
+    if (COMBO_IS("L3")) { *btn |= XINPUT_GAMEPAD_LEFT_THUMB; return 1; }
+    if (COMBO_IS("R3")) { *btn |= XINPUT_GAMEPAD_RIGHT_THUMB; return 1; }
+    if (COMBO_IS("UP") || COMBO_IS("DU")) { *btn |= XINPUT_GAMEPAD_DPAD_UP; return 1; }
+    if (COMBO_IS("DOWN") || COMBO_IS("DD")) { *btn |= XINPUT_GAMEPAD_DPAD_DOWN; return 1; }
+    if (COMBO_IS("LEFT") || COMBO_IS("DL")) { *btn |= XINPUT_GAMEPAD_DPAD_LEFT; return 1; }
+    if (COMBO_IS("RIGHT") || COMBO_IS("DR")) { *btn |= XINPUT_GAMEPAD_DPAD_RIGHT; return 1; }
+#undef COMBO_IS
+    return 0;
+}
+
+static int combo_read_file(const char *path, char *buf, int cap)
+{
+    ANSI_STRING name;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    LARGE_INTEGER_K size;
+    LARGE_INTEGER_K off;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    NTSTATUS st;
+
+    size.QuadPart = 0;
+    oa.RootDirectory = NULL;
+    oa.Attributes = 0x40; /* OBJ_CASE_INSENSITIVE */
+    RtlInitAnsiString(&name, path);
+    oa.ObjectName = &name;
+    st = NtCreateFile(&h, 0x80000000u /* GENERIC_READ */, &oa, &iosb, &size,
+                      0x80u, 0x3u, 1u /* FILE_OPEN */, 0x60u);
+    if (st < 0 || h == INVALID_HANDLE_VALUE) return 0;
+    off.QuadPart = 0;
+    st = NtReadFile(h, NULL, NULL, NULL, &iosb, buf, (ULONG)(cap - 1), &off);
+    NtClose(h);
+    if (st < 0) return 0;
+    if (iosb.Information >= (ULONG_PTR)(cap - 1)) iosb.Information = (ULONG_PTR)(cap - 1);
+    buf[iosb.Information] = 0;
+    return (int)iosb.Information;
+}
+
+/* ==================================================================
+ *  v3.2: detectar la combinacion pulsando los botones (T240Combo)
+ *
+ *  T240Combo escribe Hdd1:\t240_learn.ini con "learn=1".
+ *   - El plugin espera a que no haya ningun boton pulsado y escribe
+ *     "learn=2" (listo).
+ *   - Captura la siguiente combinacion mantenida ~1 s y la guarda en
+ *     Hdd1:\t240_learn.txt ("combo=..."); despues deja "learn=0".
+ *  Mientras aprende no cambia el modo de video.
+ * ================================================================== */
+#define LEARN_TRIGGER_PATH  "\\??\\Hdd1:\\t240_learn.ini"
+#define LEARN_TRIGGER_ALT   "\\??\\Device\\Harddisk0\\Partition1\\t240_learn.ini"
+#define LEARN_RESULT_PATH   "\\??\\Hdd1:\\t240_learn.txt"
+#define LEARN_RESULT_ALT    "\\??\\Device\\Harddisk0\\Partition1\\t240_learn.txt"
+#define LEARN_BTN_MASK (XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | \
+                        XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT | \
+                        XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_BACK | \
+                        XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB | \
+                        XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER | \
+                        XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | \
+                        XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y)
+
+typedef struct { WORD bit; const char *name; } COMBO_NAME;
+static const COMBO_NAME g_combo_names[] = {
+    { XINPUT_GAMEPAD_A, "A" },
+    { XINPUT_GAMEPAD_B, "B" },
+    { XINPUT_GAMEPAD_X, "X" },
+    { XINPUT_GAMEPAD_Y, "Y" },
+    { XINPUT_GAMEPAD_LEFT_SHOULDER, "LB" },
+    { XINPUT_GAMEPAD_RIGHT_SHOULDER, "RB" },
+    { 0, "LT" }, /* bit 0 = disparador izquierdo */
+    { 0, "RT" }, /* bit 0 = disparador derecho */
+    { XINPUT_GAMEPAD_BACK, "BACK" },
+    { XINPUT_GAMEPAD_START, "START" },
+    { XINPUT_GAMEPAD_LEFT_THUMB, "L3" },
+    { XINPUT_GAMEPAD_RIGHT_THUMB, "R3" },
+    { XINPUT_GAMEPAD_DPAD_UP, "UP" },
+    { XINPUT_GAMEPAD_DPAD_DOWN, "DOWN" },
+    { XINPUT_GAMEPAD_DPAD_LEFT, "LEFT" },
+    { XINPUT_GAMEPAD_DPAD_RIGHT, "RIGHT" },
+};
+
+static int combo_format(WORD btn, int lt, int rt, char *out, int cap)
+{
+    int i, n = 0;
+    if (cap <= 0) return 0;
+    out[0] = 0;
+    for (i = 0; i < (int)(sizeof(g_combo_names) / sizeof(g_combo_names[0])); i++) {
+        int on;
+        if (g_combo_names[i].bit == 0) {
+            on = (g_combo_names[i].name[0] == 'L') ? lt : rt;
+        } else {
+            on = (btn & g_combo_names[i].bit) != 0;
+        }
+        if (!on) continue;
+        if (n > 0 && n + 1 < cap) out[n++] = '+';
+        {
+            const char *nm = g_combo_names[i].name;
+            while (*nm && n + 1 < cap) out[n++] = *nm++;
+        }
+    }
+    out[n] = 0;
+    return n;
+}
+
+static int combo_write_file(const char *path, const char *text)
+{
+    ANSI_STRING name;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    LARGE_INTEGER_K size;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    NTSTATUS st;
+
+    size.QuadPart = 0;
+    oa.RootDirectory = NULL;
+    oa.Attributes = 0x40; /* OBJ_CASE_INSENSITIVE */
+    RtlInitAnsiString(&name, path);
+    oa.ObjectName = &name;
+    st = NtCreateFile(&h, 0x40000000u /* GENERIC_WRITE */, &oa, &iosb, &size,
+                      0x80u, 0x3u, 5u /* FILE_OVERWRITE_IF */, 0x60u);
+    if (st < 0 || h == INVALID_HANDLE_VALUE) return 0;
+    st = NtWriteFile(h, NULL, NULL, NULL, &iosb, (PVOID)text, (ULONG)strlen(text), NULL);
+    NtClose(h);
+    return st >= 0;
+}
+
+static void learn_write_trigger(const char *text)
+{
+    if (!combo_write_file(LEARN_TRIGGER_PATH, text))
+        combo_write_file(LEARN_TRIGGER_ALT, text);
+}
+
+static void learn_write_result(const char *text)
+{
+    if (!combo_write_file(LEARN_RESULT_PATH, text))
+        combo_write_file(LEARN_RESULT_ALT, text);
+}
+
+/* 0 = sin peticion, 1 = pidiendo captura, 2 = listo para capturar */
+static int learn_read_state(void)
+{
+    char buf[64];
+    char *p;
+    int got = combo_read_file(LEARN_TRIGGER_PATH, buf, (int)sizeof(buf));
+    if (!got) got = combo_read_file(LEARN_TRIGGER_ALT, buf, (int)sizeof(buf));
+    if (!got) return 0;
+
+    p = buf;
+    while (*p) {
+        char *line = p, *end, *q, *eq;
+        while (*p && *p != '\r' && *p != '\n') p++;
+        end = p;
+        while (*p == '\r' || *p == '\n') p++;
+        q = line;
+        while (q < end && (*q == ' ' || *q == '\t')) q++;
+        if (q >= end || *q == ';' || *q == '#' || *q == '[') continue;
+        eq = q;
+        while (eq < end && *eq != '=') eq++;
+        if (eq >= end) continue;
+        {
+            int klen = (int)(eq - q);
+            while (klen > 0 && (q[klen - 1] == ' ' || q[klen - 1] == '\t')) klen--;
+            if (klen == 5 && combo_equal(q, 5, "learn")) {
+                char *v = eq + 1;
+                while (v < end && (*v == ' ' || *v == '\t')) v++;
+                if (v < end) {
+                    if (*v == '1') return 1;
+                    if (*v == '2') return 2;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+static void combo_load_config(void)
+{
+    char buf[512];
+    char *p;
+    WORD fileBtn = 0;
+    int fileLt = 0, fileRt = 0, fileFound = 0;
+    int got = combo_read_file("\\??\\Hdd1:\\t240.ini", buf, (int)sizeof(buf));
+
+    if (!got)
+        got = combo_read_file("\\??\\Device\\Harddisk0\\Partition1\\t240.ini", buf, (int)sizeof(buf));
+    if (!got) {
+        combo_set_default();
+        return;
+    }
+
+    p = buf;
+    while (*p) {
+        char *line = p, *end, *q, *eq, *t;
+        while (*p && *p != '\r' && *p != '\n') p++;
+        end = p;
+        while (*p == '\r' || *p == '\n') p++;
+
+        q = line;
+        while (q < end && (*q == ' ' || *q == '\t')) q++;
+        if (q >= end || *q == ';' || *q == '#' || *q == '[') continue;
+        eq = q;
+        while (eq < end && *eq != '=') eq++;
+        if (eq >= end) continue;
+        {
+            int klen = (int)(eq - q);
+            while (klen > 0 && (q[klen - 1] == ' ' || q[klen - 1] == '\t')) klen--;
+            if (!(klen == 5 && combo_equal(q, 5, "combo"))) continue;
+        }
+
+        {
+            WORD b = 0;
+            int l = 0, r = 0, any = 0;
+            t = eq + 1;
+            while (t < end) {
+                char *ts = t;
+                while (t < end && *t != '+' && *t != ',') t++;
+                if (combo_token(ts, (int)(t - ts), &b, &l, &r)) any = 1;
+                if (t < end) t++;
+            }
+            if (any) {
+                fileBtn = b;
+                fileLt = l;
+                fileRt = r;
+                fileFound = 1;
+            }
+        }
+    }
+
+    if (!fileFound) {
+        combo_set_default();
+        return;
+    }
+    g_combo_btn = fileBtn;
+    g_combo_lt = fileLt;
+    g_combo_rt = fileRt;
+    if (!g_combo_diag) {
+        g_combo_diag = 1;
+        diag_line("combo: leido de t240.ini");
+    }
+}
+
+/* ==================================================================
+ *  Compatibilidad con AnyLink
+ *
+ *  AnyLink (plugin5) instala sus hooks de XInput al arrancar cada
+ *  titulo. Si t240 empieza a preguntar por el mando (XamInputGetState)
+ *  mientras AnyLink los esta instalando/validando, la validacion de
+ *  AnyLink puede fallar y sus mandos virtuales dejan de funcionar
+ *  (los originales de 360 no se ven afectados). Por eso, si launch.ini
+ *  lleva AnyLink, t240 espera a ver su hook al principio de
+ *  XamInputGetState antes de leer el mando. Sin AnyLink no espera.
+ * ================================================================== */
+static int launch_ini_has_anylink(void)
+{
+    static char buf[12288];
+    int n = combo_read_file("\\??\\Hdd1:\\launch.ini", buf, (int)sizeof(buf));
+    if (n <= 0)
+        n = combo_read_file("\\??\\Device\\Harddisk0\\Partition1\\launch.ini", buf, (int)sizeof(buf));
+    if (n <= 0) return 0;
+    {
+        const char *needle = "anylink360";
+        int i, k;
+        for (i = 0; i + 10 <= n; i++) {
+            for (k = 0; k < 10; k++) {
+                char c = buf[i + k];
+                if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+                if (c != needle[k]) break;
+            }
+            if (k == 10) return 1;
+        }
+    }
+    return 0;
+}
+
+static int xam_input_is_hooked(void *fn)
+{
+    DWORD op;
+    if (fn == NULL) return 0;
+    op = *(volatile DWORD*)fn;
+    /* b / ba / bl / bla: 0x48xxxxxx */
+    return (op & 0xFC000000u) == 0x48000000u;
 }
 
 static const char *diag_mode_name(int mode)
@@ -1715,7 +2059,7 @@ static void diag_tick(DWORD tick)
 
     if (!started) {
         char line[128];
-        strcpy(line, "=== 240p Dream / t240.xex v3.1 diagnostic (read-only) ===");
+        strcpy(line, "=== 240p Dream / t240.xex v3.2 diagnostic (read-only) ===");
         diag_line(line);
         diag_plan();
         started = 1;
@@ -1774,7 +2118,7 @@ static void process_live_cmd(void) {
         DWORD d, v_init, live_even, live_odd;
         g_live.cmd = 0u;
         g_live_override = 1;
-        hana_write_4(g_live.h15, g_live.h16, g_live.h26, g_live.h28);
+        hana_write_2(g_live.h15, g_live.h16);
         mmio_write(0x60E8, 1);
         mmio_write(0x65CC, 0x00010000);
         mmio_write(0x6010, g_live.r6010);
@@ -1835,6 +2179,16 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
     DWORD last_beacon_stamp = 0;
     DWORD last_beacon_ep = 0;
     DWORD tick = 0;
+    int input_ready = 0;
+    int anylink_present = -1;
+    int input_wait_ticks = 0;
+    int learn_on = 0;
+    int learn_armed = 0;
+    int learn_have = 0;
+    int learn_hold = 0;
+    int learn_ticks = 0;
+    WORD learn_btn = 0;
+    int learn_lt = 0, learn_rt = 0;
 
     delay50ms.QuadPart = -500000LL;
     delay17ms.QuadPart = -170000LL;
@@ -1856,6 +2210,35 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
 
         KeDelayExecutionThread(0, FALSE, &delay50ms);
         tick++;
+        if ((tick % 100u) == 1u) {
+            combo_load_config();
+        }
+        if ((tick % 10u) == 1u) {
+            int lst = learn_read_state();
+            if (lst == 1) {
+                if (!learn_on) {
+                    learn_on = 1;
+                    learn_armed = 0;
+                    learn_have = 0;
+                    learn_hold = 0;
+                    learn_ticks = 0;
+                    diag_line("learn: start");
+                }
+            } else if (lst == 2) {
+                if (!learn_on) {
+                    learn_on = 1;
+                    learn_armed = 1;
+                    learn_have = 0;
+                    learn_hold = 0;
+                    learn_ticks = 0;
+                    diag_line("learn: start (armed)");
+                }
+            } else if (learn_on) {
+                learn_on = 0;
+                learn_armed = 0;
+                diag_line("learn: stop");
+            }
+        }
 
         if (rec_burst_window > 0) {
             rec_burst_window--;
@@ -1897,11 +2280,30 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
         /* Controller shortcut:
          *  - LT + RT + L3 + R3 (simultaneous) -> Native 360/XBLA toggle 2560x240 <-> 480i (outside 240p Dream)
          */
-        if (pXamInputGetState != NULL) {
+        /* Si AnyLink esta en launch.ini, esperar a que instale su hook de
+         * XInput (rama al princio de XamInputGetState) antes de leer el
+         * mando; asi no se pisa su instalacion/validacion. Sin AnyLink,
+         * se lee como siempre. Tope de 20 s por si el hook nunca aparece. */
+        if (pXamInputGetState != NULL && !input_ready) {
+            if (anylink_present < 0) {
+                anylink_present = launch_ini_has_anylink();
+            }
+            if (!anylink_present) {
+                input_ready = 1;
+            } else {
+                input_wait_ticks++;
+                if (xam_input_is_hooked((void*)pXamInputGetState) || input_wait_ticks > 400) {
+                    input_ready = 1;
+                }
+            }
+        }
+        if (pXamInputGetState != NULL && input_ready) {
             DWORD u;
             int now_240 = 0;
             int a_now = 0;
-            WORD sticks = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
+            WORD sticks = g_combo_btn;
+            WORD learn_b = 0;
+            int learn_l = 0, learn_r = 0;
             for (u = 0; u < 4; u++) {
                 DWORD rc = pXamInputGetState(u, 0, &xs);
                 if (rc != 0) {
@@ -1912,39 +2314,98 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                         ? (((DWORD)xs.Gamepad.bLeftTrigger << 24) | ((DWORD)xs.Gamepad.bRightTrigger << 16) | (DWORD)xs.Gamepad.wButtons)
                         : (0xE0000000u | (rc & 0xFFFFu));
                 }
+                if (rc == 0 && learn_on) {
+                    if (xs.Gamepad.bLeftTrigger > 100) learn_l = 1;
+                    if (xs.Gamepad.bRightTrigger > 100) learn_r = 1;
+                    learn_b |= (WORD)(xs.Gamepad.wButtons & LEARN_BTN_MASK);
+                }
                 if (rc == 0 && (xs.Gamepad.wButtons & XINPUT_GAMEPAD_A)) {
                     a_now = 1;
                 }
-                if (rc == 0 && (xs.Gamepad.bLeftTrigger > 100) && (xs.Gamepad.bRightTrigger > 100) &&
+                if (rc == 0 && (!g_combo_lt || xs.Gamepad.bLeftTrigger > 100) &&
+                    (!g_combo_rt || xs.Gamepad.bRightTrigger > 100) &&
                     ((xs.Gamepad.wButtons & sticks) == sticks)) {
                     now_240 = 1;
-                    break;
+                    if (!learn_on) break;
                 }
             }
             wide_test_tick(a_now);
 
-            if (now_240 && !combo_240_held) {
-                combo_240_held = 1;
-                if (g_dream.pBeacon == NULL) {
-                    g_diag[3]++;
-                    dream_owned = 0;
-                    if (is_240p_active() || g_pal288_active || native_state != NATIVE_STATE_OFF) {
-                        manual_override = 0;
-                        native_state = NATIVE_STATE_OFF;
-                        g_live_override = 0;
-                        dream_video_restore_480i();
-                    } else {
-                        manual_override = 1;
-                        native_state = NATIVE_STATE_ACTIVE;
-                        g_live_override = 0;
-                        stall_ticks = 0;
-                        blank_ticks = 0;
-                        sync_debounce = 0;
-                        enable_240p_mode(g_native_mode);
+            if (learn_on) {
+                int any = (learn_b != 0 || learn_l || learn_r);
+                if (now_240) combo_240_held = 1; else combo_240_held = 0;
+                learn_ticks++;
+                if (!learn_armed) {
+                    if (!any) {
+                        learn_armed = 1;
+                        learn_have = 0;
+                        learn_hold = 0;
+                        learn_write_trigger("learn=2\r\n");
+                        diag_line("learn: armed");
                     }
+                } else if (learn_ticks > 1600) {
+                    learn_write_trigger("learn=0\r\n");
+                    learn_on = 0;
+                    learn_armed = 0;
+                    diag_line("learn: timeout");
+                } else if (!any) {
+                    learn_have = 0;
+                    learn_hold = 0;
+                } else if (learn_have && learn_b == learn_btn &&
+                           learn_l == learn_lt && learn_r == learn_rt) {
+                    learn_hold++;
+                    if (learn_hold >= 20) {
+                        char combo[96];
+                        char out[128];
+                        char dl[160];
+                        combo_format(learn_btn, learn_lt, learn_rt, combo, (int)sizeof(combo));
+                        strcpy(out, "combo=");
+                        strcat(out, combo);
+                        strcat(out, "\r\n");
+                        learn_write_result(out);
+                        learn_write_trigger("learn=0\r\n");
+                        strcpy(dl, "learn: captured ");
+                        strcat(dl, combo);
+                        diag_line(dl);
+                        combo_240_held = 1;
+                        learn_on = 0;
+                        learn_armed = 0;
+                        learn_have = 0;
+                        learn_hold = 0;
+                    }
+                } else {
+                    learn_btn = learn_b;
+                    learn_lt = learn_l;
+                    learn_rt = learn_r;
+                    learn_have = 1;
+                    learn_hold = 0;
                 }
-            } else if (!now_240) {
-                combo_240_held = 0;
+            }
+
+            if (!learn_on) {
+                if (now_240 && !combo_240_held) {
+                    combo_240_held = 1;
+                    if (g_dream.pBeacon == NULL) {
+                        g_diag[3]++;
+                        dream_owned = 0;
+                        if (is_240p_active() || g_pal288_active || native_state != NATIVE_STATE_OFF) {
+                            manual_override = 0;
+                            native_state = NATIVE_STATE_OFF;
+                            g_live_override = 0;
+                            dream_video_restore_480i();
+                        } else {
+                            manual_override = 1;
+                            native_state = NATIVE_STATE_ACTIVE;
+                            g_live_override = 0;
+                            stall_ticks = 0;
+                            blank_ticks = 0;
+                            sync_debounce = 0;
+                            enable_240p_mode(g_native_mode);
+                        }
+                    }
+                } else if (!now_240) {
+                    combo_240_held = 0;
+                }
             }
         }
 
@@ -2367,7 +2828,7 @@ static DWORD WINAPI WorkerThread(LPVOID lpParam) {
                                     sync_debounce++;
                                     if (sync_debounce >= 2) {
                                         if (r6010 != 0x20Bu) {
-                                            hana_write_4(0x2601820Cu, 0x23232323u, 0x83814068u, 0x10B420FEu);
+                                            hana_write_2(0x2601820Cu, 0x23232323u);
                                         }
                                         sync_240p_mmio();
                                         sync_debounce = 0;
